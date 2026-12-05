@@ -275,12 +275,22 @@ void topNavigation(Canvas& c, const Model& m) {
     // Labels match the existing L1/R1 section order and functions.
     const Destination items[]={{tr(m,"HOME"),Section::library},{tr(m,"RECENT"),Section::recent},
         {tr(m,"GAMES"),Section::browse},{tr(m,"SETTINGS"),Section::settings}};
-    constexpr float x=600, step=180, y=30;
+    constexpr float x=540, step=175, y=30;
     const float active=follow(m,motionKey(navAnim),static_cast<float>(m.section),30,0.001f);
     c.roundRect(x+active*step+10,y,160,58,12,violet,36);
     c.roundRect(x+active*step+38,94,104,3,1.5f,accent);
     for(unsigned i=0;i<4;++i)
         labelCenter(c,Face::extrabold,19,x+i*step+step/2,59,items[i].name,items[i].section==m.section?accent:muted,0.04f);
+}
+
+void headerSearch(Canvas& c, const Model& m) {
+    constexpr float x=1250, y=30, w=220, h=64;
+    c.roundRect(x,y,w,h,16,shell,220);
+    c.roundRectStroke(x,y,w,h,16,1,accent,75);
+    c.ring(x+27,y+28,8,2.4f,face);
+    c.line(x+33,y+34,x+40,y+41,2.6f,face);
+    fitted(c,Face::extrabold,16,x+52,y+25,m.arabic?"بحث":"SEARCH",w-102,face,0.06f);
+    labelRight(c,Face::mono,12,x+w-14,y+43,m.arabic?"△":"TRIANGLE",muted,0.05f);
 }
 
 void chrome(Canvas& c, const Model& m, string_view title, bool nav, const Hint* left, unsigned leftCount, const Hint* right, unsigned rightCount, bool bottom=true) {
@@ -301,7 +311,8 @@ void chrome(Canvas& c, const Model& m, string_view title, bool nav, const Hint* 
     char initial[2]={signedIn?(*m.login.displayName?m.login.displayName[0]:'N'):'G',0};
     if(static_cast<unsigned char>(initial[0])>=128)initial[0]=signedIn?'N':'G';
     if(initial[0]>='a'&&initial[0]<='z')initial[0]=static_cast<char>(initial[0]-32);
-    constexpr float sx=1456, sw=400;
+    if(nav)headerSearch(c,m);
+    constexpr float sx=1482, sw=374;
     panel(c,sx,30,sw,64,14,true);
     c.disc(sx+32,62,21,violet);
     c.ring(sx+32,62,20,1.5f,accent,180);
@@ -586,8 +597,10 @@ void searchField(Canvas& c, float x, float y, float w, string_view text, bool qu
     c.ring(x+84,cy-3,7,2.4f,face);c.line(x+89,cy+2,x+95,cy+8,2.6f,face);
     fitted(c,Face::bold,18,x+110,cy,text,w-110-24,query?face:muted);
 }
+const char* queryText(const Model& m) {return m.searchText?m.searchText:"";}
 const char* storeCatalogText(const Model& m, char* buffer, std::size_t size) {
-    if(*m.searchText)std::snprintf(buffer,size,"\xE2\x80\x9C%.90s\xE2\x80\x9D \xC2\xB7 new search",m.searchText);
+    const char* query=queryText(m);
+    if(*query)std::snprintf(buffer,size,"\xE2\x80\x9C%.90s\xE2\x80\x9D \xC2\xB7 new search",query);
     else std::snprintf(buffer,size,"Search all GeForce NOW games");
     return buffer;
 }
@@ -616,6 +629,7 @@ void centeredMessage(Canvas& c, float cx, float cy, float width, const Message& 
 Message catalogMessage(const Model& m, char* buffer, std::size_t size) {
     const auto& v=catalogFor(m.section,m.session,m.library,m.recent);
     const bool library=m.section==Section::library;
+    const char* query=queryText(m);
     if(m.screen==Screen::catalogLoading)
         return {library?"Loading your library\xE2\x80\xA6":"Loading the live catalog\xE2\x80\xA6",
                 library?PBOX_APP_NAME " is asking NVIDIA for the games on your account.":PBOX_APP_NAME " is asking NVIDIA for the games you can stream.",{},{}};
@@ -626,7 +640,7 @@ Message catalogMessage(const Model& m, char* buffer, std::size_t size) {
         return {"No owned games found yet",buffer,{Glyph::cross,"Keep looking",true},{Glyph::square,"Refresh"}};
     }
     if(library)return {"Nothing in your library yet","Games you add to your GeForce NOW library on your NVIDIA account show up here. The Store has the full catalog.",{Glyph::cross,"Open Store",true},{Glyph::square,"Refresh"}};
-    if(*m.searchText)std::snprintf(buffer,size,"Nothing matched \xE2\x80\x9C%.100s\xE2\x80\x9D. Try a shorter title.",m.searchText);
+    if(*query)std::snprintf(buffer,size,"Nothing matched \xE2\x80\x9C%.100s\xE2\x80\x9D. Try a shorter title.",query);
     else std::snprintf(buffer,size,"%s",v.message);
     return {"No games found",buffer,{Glyph::triangle,"Search",true},{Glyph::square,"Refresh"}};
 }
@@ -636,7 +650,8 @@ void arabicLabel(Canvas& c, const PboxArabicMask& mask, float x, float y, Color 
     c.coverage(static_cast<int>(std::lround(x)),static_cast<int>(std::lround(y)),mask.width,mask.height,mask.data,mask.width,color);
 }
 void featuredHero(Canvas& c, const Model& m, const CloudView& v, unsigned focus) {
-    const Game& game=v.games[focus];
+    const unsigned selected=v.count?std::min(focus,v.count-1):0;
+    const Game& game=v.games[selected];
     constexpr float x=52, y=122, w=1816, h=382, ix=92;
     c.verticalGradient(x,y,w,h,18,sheetFill,rgb(0x17330E));
     const Clip saved=c.clip();
@@ -675,7 +690,7 @@ void featuredHero(Canvas& c, const Model& m, const CloudView& v, unsigned focus)
         if(m.arabic)arabicLabel(c,pboxArabicDetails,ix+72,426,faceText);
         label(c,Face::extrabold,15,ix+72,455,m.arabic?"العب الآن":"PLAY NOW",faceText);
     } else fitted(c,Face::extrabold,17,ix+72,455,retry?"Retry catalog page":v.state==CloudState::loading?"Loading next page":"Load next page",238,faceText);
-    std::snprintf(text,sizeof(text),"%u / %u \xC2\xB7 %s",focus+1,v.count,storeName(game.store));
+    std::snprintf(text,sizeof(text),"%u / %u \xC2\xB7 %s",selected+1,v.count,storeName(game.store));
     labelRight(c,Face::mono,13,1818,491,text,face,0.04f);
 }
 void collectionHeading(Canvas& c, const Model& m, const CloudView& v) {
@@ -782,13 +797,14 @@ void storeScreen(Canvas& c, const Model& m, bool hints=true) {
     const unsigned focus=hasGames?std::min(m.focus,v.count-1):0;
     screenBackground(c,m,hasGames?&v.games[focus]:nullptr,rgb(0x102B52));
     pageLayer(c,m);
-    eyebrow(c,96,130,*m.searchText?"Search results":"GeForce NOW catalog");
+    const char* query=queryText(m);
+    eyebrow(c,96,130,*query?"Search results":"GeForce NOW catalog");
     char text[160],body[256];
     const Message msg=hasGames?Message{}:catalogMessage(m,body,sizeof(body));
-    if(*m.searchText)std::snprintf(text,sizeof(text),"\xE2\x80\x9C%.100s\xE2\x80\x9D",m.searchText);
+    if(*query)std::snprintf(text,sizeof(text),"\xE2\x80\x9C%.100s\xE2\x80\x9D",query);
     else std::snprintf(text,sizeof(text),"Available games");
     const float tw=fitted(c,Face::black,40,96,166,text,900,face,-0.02f);
-    searchField(c,96+tw+28,136,std::min(560.0f,1824-420-(96+tw+28)),*m.searchText?"New search":"Search all games",false);
+    searchField(c,96+tw+28,136,std::min(560.0f,1824-420-(96+tw+28)),*query?"New search":"Search all games",false);
     if(v.count) {
         if(v.hasNext)std::snprintf(text,sizeof(text),"Page %u \xC2\xB7 %u loaded \xC2\xB7 more available",v.page+1,v.count);
         else std::snprintf(text,sizeof(text),"Page %u \xC2\xB7 %u loaded",v.page+1,v.count);
