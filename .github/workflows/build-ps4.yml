@@ -89,7 +89,7 @@ jobs:
             rm -rf "$OO" "$RUNNER_TEMP/openorbis"
             mkdir -p "$RUNNER_TEMP/openorbis"
             curl -fL --retry 5 \
-              "https://github.com/OpenOrbis/OpenOrbis-PS4-Toolchain/releases/download/${OPENORBIS_VERSION}/${OPENORBIS_VERSION}.tar.gz" \
+              "https://github.com/OpenOrbis/OpenOrbis-PS4-Toolchain/releases/download/${OPENORBIS_VERSION}/toolchain-llvm-18.tar.gz" \
               -o "$RUNNER_TEMP/openorbis/openorbis.tar.gz"
             tar -xzf "$RUNNER_TEMP/openorbis/openorbis.tar.gz" -C "$RUNNER_TEMP/openorbis"
             mkdir -p "$OO"
