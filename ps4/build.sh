@@ -20,6 +20,17 @@ B="${PBOX_APP_BUILD:-$OB/build/app}"
 [ "${1:-}" = clean ] && rm -rf "$B"
 mkdir -p "$OB/logs" "$OB/oelf"
 need cmake ninja python3
+# ps4-kit runtime still uses the pre-5.x libnfs argument order; the target
+# library built above exposes nfs_pread(nfs, fh, offset, count, buffer).
+python3 - "$KIT/runtime/ps4_netfs.cpp" <<'PY'
+import sys
+from pathlib import Path
+p = Path(sys.argv[1])
+s = p.read_text()
+s = s.replace('nfs_pread(m_nfs, static_cast<nfsfh*>(file), buffer, size, offset)',
+              'nfs_pread(m_nfs, static_cast<nfsfh*>(file), offset, size, buffer)')
+p.write_text(s)
+PY
 # Read the PS4 manifest, never the legacy PS5 sce_sys/param.json.
 TITLE_ID="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["titleId"])' "$HERE/app.json")"
 APP_TITLE="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["title"])' "$HERE/app.json")"
