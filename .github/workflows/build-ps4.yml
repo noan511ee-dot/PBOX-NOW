@@ -104,7 +104,9 @@ jobs:
           test -x "$OO/bin/linux/create-gp4"
           # Keep both layouts usable: ps4-kit.cmake checks the historical
           # top-level path while make-pkg.sh uses bin/linux.
-          cp -f "$OO/bin/linux/create-fself" "$OO/bin/create-fself"
+          if [ "$(readlink -f "$OO/bin/linux/create-fself")" != "$(readlink -f "$OO/bin/create-fself" 2>/dev/null || true)" ]; then
+            cp -f "$OO/bin/linux/create-fself" "$OO/bin/create-fself"
+          fi
           chmod +x "$OO/bin/linux/create-fself" "$OO/bin/linux/create-gp4" "$OO/bin/linux/PkgTool.Core" || true
 
       - name: Prepare PS4 sysroot and build libc++ 21
