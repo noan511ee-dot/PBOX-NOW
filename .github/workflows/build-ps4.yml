@@ -42,7 +42,7 @@ jobs:
             libjson-c-dev libicu-dev libssl-dev libxml2-dev \
             libyaml-dev lld llvm pkg-config python3 python3-dev \
             python3-pip python3-venv tar unzip xz-utils \
-            cmake ninja-build meson glslang-tools \
+            cmake ninja-build meson glslang-tools autoconf automake libtool \
             zlib1g-dev libzstd-dev
           # Ubuntu 24.04's base archive does not guarantee LLVM 21.
           curl -fsSL https://apt.llvm.org/llvm-snapshot.gpg.key \
@@ -63,7 +63,8 @@ jobs:
             ${{ github.workspace }}/../ps4-kit
             ${{ github.workspace }}/../openorbis
             ${{ github.workspace }}/../ps4kit-build
-          key: pbox-ps4-${{ runner.os }}-clang21-pacbrew-1.0.0-${{ hashFiles('ps4/check-build-env.sh', 'ps4/build-deps.sh', 'ps4/build.sh') }}
+            ${{ github.workspace }}/../pbox-build/target-libs
+          key: pbox-ps4-${{ runner.os }}-clang21-pacbrew-1.0.0-${{ hashFiles('ps4/check-build-env.sh', 'ps4/build-deps.sh', 'ps4/build.sh', 'ps4/build-target-libs.sh') }}
           restore-keys: |
             pbox-ps4-${{ runner.os }}-clang21-pacbrew-1.0.0-
 
@@ -140,6 +141,32 @@ jobs:
              [ ! -s "$PS4_MESA_BUILD/src/compiler/nir/libnir.a" ]; then
             bash "$PS4_KIT/gpu/build-mesa.sh"
           fi
+
+      - name: Prefer compatible PacBrew static libraries
+        shell: bash
+        run: |
+          set -euxo pipefail
+          source "$PS4_KIT/toolchain/env.sh"
+          mkdir -p "$PS4_SYSROOT/lib" "$PS4_SYSROOT/include"
+          # PacBrew packages are accepted only when the exact target archive is present;
+          # Ubuntu/host libraries are deliberately never copied into the PS4 sysroot.
+          bundle="$RUNNER_TEMP/pacbrew-target.tar.xz"
+          curl -fL --retry 5 "https://github.com/PacBrew/pacbrew-packages/releases/download/1.0.0/pacbrew-ps4-openorbis-1.0.0.tar.xz" -o "$bundle"
+          if tar -tJf "$bundle" | grep -Eq '/lib/(libz|libssl|libcrypto|libcurl|libavcodec|libswscale|libavutil|libsmb2|libnfs)\.a$'; then
+            echo 'PacBrew contains target static archives; extracting only missing archives and headers.'
+            tar -xJf "$bundle" -C "$RUNNER_TEMP" --wildcards \
+              '*/lib/libz.a' '*/lib/libssl.a' '*/lib/libcrypto.a' '*/lib/libcurl.a' \
+              '*/lib/libavcodec.a' '*/lib/libswscale.a' '*/lib/libavutil.a' '*/lib/libsmb2.a' '*/lib/libnfs.a' \
+              '*/include/*' || true
+            find "$RUNNER_TEMP" -type f \( -name 'libz.a' -o -name 'libssl.a' -o -name 'libcrypto.a' -o -name 'libcurl.a' -o -name 'libavcodec.a' -o -name 'libswscale.a' -o -name 'libavutil.a' -o -name 'libsmb2.a' -o -name 'libnfs.a' \) -exec cp -n {} "$PS4_SYSROOT/lib/" \;
+          fi
+
+      - name: Cross-compile missing PS4 target libraries
+        shell: bash
+        run: |
+          set -euxo pipefail
+          export PS4_TARGET_BUILD="$GITHUB_WORKSPACE/../pbox-build/target-libs"
+          bash ps4/build-target-libs.sh
 
       - name: Validate complete PS4 toolchain
         shell: bash

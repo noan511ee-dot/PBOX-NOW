@@ -9,13 +9,15 @@
 
 namespace opennow::settingsFile {
 enum class Status { missing, loaded, corrupt, unreadable };
+enum class Language : std::uint32_t { english=0, arabic=1 };
 struct Saved {
     bool hasSettings=false;
     StreamSettings settings{};
     bool artworkCache=true;
     char region[regionNameSize]{};
+    Language language=Language::english;
 };
-using Record=std::array<unsigned char,200>;
+using Record=std::array<unsigned char,208>;
 inline std::uint32_t read32(const unsigned char* bytes) noexcept {
     return std::uint32_t(bytes[0])|(std::uint32_t(bytes[1])<<8)|
            (std::uint32_t(bytes[2])<<16)|(std::uint32_t(bytes[3])<<24);
@@ -55,7 +57,7 @@ inline Status load(const char* path,Saved& out) noexcept {
         out.settings.audio_mode=audio::Mode::stereo;
         return Status::loaded;
     }
-    if(!((version==2&&offset==48)||(version==3&&offset==52)||(version==4&&offset==72)||(version==5&&offset==200)))return Status::corrupt;
+    if(!((version==2&&offset==48)||(version==3&&offset==52)||(version==4&&offset==72)||(version==5&&offset==200)||(version==6&&offset==208)))return Status::corrupt;
     const auto hasSettings=read32(record.data()+8);
     const auto artworkCache=read32(record.data()+12);
     const auto mode=read32(record.data()+32);
@@ -89,6 +91,12 @@ inline Status load(const char* path,Saved& out) noexcept {
         if(!validRegionName(region)){out={};return Status::corrupt;}
         std::snprintf(out.region,sizeof(out.region),"%s",region);
     }
+    if(version==6) {
+        const auto* region=reinterpret_cast<const char*>(record.data()+68);
+        if(!validRegionName(region)||read32(record.data()+196)>static_cast<std::uint32_t>(Language::arabic)){out={};return Status::corrupt;}
+        std::snprintf(out.region,sizeof(out.region),"%s",region);
+        out.language=static_cast<Language>(read32(record.data()+196));
+    }
     return Status::loaded;
 }
 inline int save(const char* path,const Saved& saved) noexcept {
@@ -96,7 +104,7 @@ inline int save(const char* path,const Saved& saved) noexcept {
     char temporary[1024];
     if(std::snprintf(temporary,sizeof(temporary),"%s.tmp",path)>=static_cast<int>(sizeof(temporary)))return ENAMETOOLONG;
     Record record{'O','N','S','T'};
-    write32(record.data()+4,5);
+    write32(record.data()+4,6);
     write32(record.data()+8,saved.hasSettings?1:0);
     write32(record.data()+12,saved.artworkCache?1:0);
     write32(record.data()+16,static_cast<std::uint32_t>(saved.settings.width));
@@ -113,7 +121,8 @@ inline int save(const char* path,const Saved& saved) noexcept {
     write32(record.data()+60,static_cast<std::uint32_t>(saved.settings.mouse_sensitivity));
     write32(record.data()+64,saved.settings.persist_game_settings?1:0);
     std::memcpy(record.data()+68,saved.region,std::strlen(saved.region));
-    write32(record.data()+196,checksum(record.data(),196));
+    write32(record.data()+196,static_cast<std::uint32_t>(saved.language));
+    write32(record.data()+204,checksum(record.data(),204));
     const int fd=accountFile::open(temporary,O_WRONLY|O_CREAT|O_TRUNC|O_NOFOLLOW,0600);
     if(fd<0)return errno;
     int error=accountFile::permissions(fd,0600)==0?0:errno;

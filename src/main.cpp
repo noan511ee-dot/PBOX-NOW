@@ -99,6 +99,14 @@ std::uint64_t publishedStreamGeneration=0;
 opennow::StreamSettings publishedDefaults{};
 opennow::StreamSettings publishedLaunch{};
 bool artworkWanted=true;
+bool languageArabic=false;
+void setLanguage(bool arabic) noexcept {
+    opennow::settingsFile::Saved saved;
+    auto status=opennow::settingsFile::load(OPENNOW_SETTINGS_PATH,saved);
+    if(status!=opennow::settingsFile::Status::loaded) { saved.hasSettings=false; saved.settings=publishedDefaults; saved.artworkCache=artworkWanted; }
+    saved.language=arabic?opennow::settingsFile::Language::arabic:opennow::settingsFile::Language::english;
+    if(opennow::settingsFile::save(OPENNOW_SETTINGS_PATH,saved)==0) languageArabic=arabic;
+}
 opennow::ui::SettingsInfo publishedSettings;
 opennow::ui::AudioInfo publishedAudio;
 opennow::NetworkView publishedNetwork;
@@ -1256,6 +1264,9 @@ bool draw(ps5::demo::Canvas& c) noexcept {
                         }
 #endif
                         draftCommands(pressed);
+                    } else if(settingsPane==SettingsPane::language) {
+                        if(settingsRow==0&&(pressed&(PS5_PAD_BUTTON_LEFT|PS5_PAD_BUTTON_RIGHT|PS5_PAD_BUTTON_CROSS)))
+                            setLanguage((pressed&PS5_PAD_BUTTON_LEFT)?false:(pressed&PS5_PAD_BUTTON_RIGHT)?true:!languageArabic);
                     } else if(settingsPane==SettingsPane::network) {
                         if(settingsRow==0&&(pressed&(PS5_PAD_BUTTON_LEFT|PS5_PAD_BUTTON_RIGHT|PS5_PAD_BUTTON_CROSS))) {
                             unsigned selected=0;
@@ -1453,6 +1464,7 @@ bool draw(ps5::demo::Canvas& c) noexcept {
         ,perfLogWanted,endShortcut,shortcutRecording,shortcutNote,streamNote,unplayable,videoStatsWanted,gpuDrawWanted,
         opennow::ps4gpu::status()
 #endif
+        ,languageArabic
         });
     return true;
 }
@@ -1679,7 +1691,7 @@ int main(int argc,char** argv) {
     static opennow::art::Cache cache(opennow::art::httpsFetch,nullptr,storageError?nullptr:OPENNOW_ARTWORK_CACHE_PATH);
     {
         opennow::settingsFile::Saved saved;
-        if(opennow::settingsFile::load(OPENNOW_SETTINGS_PATH,saved)==opennow::settingsFile::Status::loaded)artworkWanted=saved.artworkCache;
+        if(opennow::settingsFile::load(OPENNOW_SETTINGS_PATH,saved)==opennow::settingsFile::Status::loaded) { artworkWanted=saved.artworkCache; languageArabic=saved.language==opennow::settingsFile::Language::arabic; }
         cache.setDiskEnabled(artworkWanted);
     }
     void* thread=nullptr;

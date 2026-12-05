@@ -258,11 +258,21 @@ void hintRow(Canvas& c, const Hint* items, unsigned count, float x, float cy=hin
     for(unsigned i=0;i<count;++i)x+=drawHint(c,items[i],x,cy)+gap;
 }
 
+const char* tr(const Model& m, const char* en) {
+    if(!m.arabic)return en;
+    struct Pair { const char* e; const char* a; };
+    static constexpr Pair pairs[]={{"LIBRARY","المكتبة"},{"RECENT","الأخيرة"},{"GAMES","الألعاب"},{"SETTINGS","الإعدادات"},
+        {"Streaming","البث"},{"Display & audio","الشاشة والصوت"},{"Input & controllers","الإدخال ووحدات التحكم"},{"Cover art & cache","الأغلفة والتخزين"},{"Account","الحساب"},{"About","حول"},{"Network","الشبكة"},{"Language","اللغة"},
+        {"English","English"},{"Arabic","العربية"},{"Close app","إغلاق التطبيق"},{"Select","اختيار"},{"Sections","الأقسام"},{"Settings","الإعدادات"},{"Saved on this PS4","تم الحفظ على هذا الجهاز"}};
+    for(const auto& p:pairs)if(std::strcmp(en,p.e)==0)return p.a;
+    return en;
+}
+
 void topNavigation(Canvas& c, const Model& m) {
     struct Destination { const char* name; Section section; };
     // Labels match the existing L1/R1 section order and functions.
-    constexpr Destination items[]={{"LIBRARY",Section::library},{"RECENT",Section::recent},
-        {"GAMES",Section::browse},{"SETTINGS",Section::settings}};
+    const Destination items[]={{tr(m,"LIBRARY"),Section::library},{tr(m,"RECENT"),Section::recent},
+        {tr(m,"GAMES"),Section::browse},{tr(m,"SETTINGS"),Section::settings}};
     constexpr float x=600, step=180, y=30;
     const float active=follow(m,motionKey(navAnim),static_cast<float>(m.section),30,0.001f);
     c.roundRect(x+active*step+10,y,160,58,12,violet,36);
@@ -1325,6 +1335,15 @@ void aboutPane(Canvas& c, const Model& m) {
     rowText(c,rowsX,y,84,"Unofficial client","Not affiliated with NVIDIA or Sony. GeForce NOW is a trademark of NVIDIA.");
 }
 
+void languagePane(Canvas& c, const Model& m) {
+    const float y=rowsTop; const float rx=rowsX+rowsW-22;
+    rowFrame(c,m,rowsX,y,rowsW,96,m.settingsContent&&m.settingsRow==0);
+    rowText(c,rowsX,y,96,tr(m,"Language"),m.arabic?"العربية":"English",muted,false,face,620);
+    const Option options[]={{"English",!m.arabic,false},{"العربية",m.arabic,false}};
+    segments(c,m,18,rx,y+48,options,2);
+    rowFrame(c,m,rowsX,y+100,rowsW,84,false);
+    rowText(c,rowsX,y+100,84,m.arabic?"تغيير فوري":"Changes apply immediately",m.arabic?"يتم حفظ اللغة تلقائيًا في /data/pbox-now/":"The choice is saved automatically in /data/pbox-now/",muted);
+}
 void networkPane(Canvas& c, const Model& m) {
     static const NetworkView empty;
     const auto& n=m.network?*m.network:empty;
@@ -1377,7 +1396,7 @@ void paneIcon(Canvas& c, SettingsPane pane, float x, float cy) {
     }
 }
 const char* paneName(SettingsPane pane) {
-    constexpr const char* names[]={"Streaming","Display & audio","Input & controllers","Cover art & cache","Account","About","Network"};
+    constexpr const char* names[]={"Streaming","Display & audio","Input & controllers","Cover art & cache","Account","About","Network","Language"};
     return names[static_cast<unsigned>(pane)];
 }
 bool settingsDialog(const Model& m) {return m.edit.open()||m.confirmClear||m.confirmFixed||m.confirmSignOut;}
@@ -1390,7 +1409,7 @@ void settingsSidebar(Canvas& c, const Model& m) {
         const auto pane=static_cast<SettingsPane>(i);
         const float cy=navTop+i*navStep;
         paneIcon(c,pane,135,cy);
-        fitted(c,Face::black,19,181,cy,paneName(pane),236,mix(face,faceText,std::clamp(1-std::abs(activeY-cy)/54,0.0f,1.0f)));
+        fitted(c,Face::black,19,181,cy,tr(m,paneName(pane)),236,mix(face,faceText,std::clamp(1-std::abs(activeY-cy)/54,0.0f,1.0f)));
     }
 }
 
@@ -1666,7 +1685,7 @@ void settings(Canvas& c, const Model& m) {
     const float pane=reveal(m,motionKey(paneAnim,2,static_cast<std::uint32_t>(m.pane)),30);
     layer(c,page.opacity*(0.4f+0.6f*pane),page.dx,page.dy+14*(1-pane));
     if(m.pane==SettingsPane::stream||m.pane==SettingsPane::controller)draftCard(c,m);
-    label(c,Face::black,34,537,175,paneName(m.pane),face,-0.01f);
+    label(c,Face::black,34,537,175,tr(m,paneName(m.pane)),face,-0.01f);
     switch(m.pane) {
     case SettingsPane::stream: streamPane(c,m);break;
     case SettingsPane::display: displayPane(c,m);break;
@@ -1675,6 +1694,7 @@ void settings(Canvas& c, const Model& m) {
     case SettingsPane::account: accountPane(c,m);break;
     case SettingsPane::about: aboutPane(c,m);break;
     case SettingsPane::network: networkPane(c,m);break;
+    case SettingsPane::language: languagePane(c,m);break;
     }
     const bool dialog=settingsDialog(m);
     const unsigned rows=settingsRows(m.pane);
@@ -2137,6 +2157,7 @@ unsigned settingsRows(SettingsPane pane) noexcept {
     case SettingsPane::cache: return 2;
 #endif
     case SettingsPane::network: return 2;
+    case SettingsPane::language: return 1;
     case SettingsPane::account: return 1;
 #ifdef OPENNOW_PS4
     case SettingsPane::display: return 1;   // Draw the screen with the GPU
