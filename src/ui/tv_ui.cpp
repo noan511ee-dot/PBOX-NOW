@@ -283,13 +283,15 @@ void topNavigation(Canvas& c, const Model& m) {
         labelCenter(c,Face::extrabold,19,x+i*step+step/2,59,items[i].name,items[i].section==m.section?accent:muted,0.04f);
 }
 
+const char* queryText(const Model& m) {return m.searchText?m.searchText:"";}
 void headerSearch(Canvas& c, const Model& m) {
     constexpr float x=1250, y=30, w=220, h=64;
+    const char* query=queryText(m);
     c.roundRect(x,y,w,h,16,shell,220);
     c.roundRectStroke(x,y,w,h,16,1,accent,75);
     c.ring(x+27,y+28,8,2.4f,face);
     c.line(x+33,y+34,x+40,y+41,2.6f,face);
-    fitted(c,Face::extrabold,16,x+52,y+25,m.arabic?"بحث":"SEARCH",w-102,face,0.06f);
+    fitted(c,Face::extrabold,16,x+52,y+25,*query?query:(m.arabic?"بحث":"SEARCH"),w-102,face,0.06f);
     labelRight(c,Face::mono,12,x+w-14,y+43,m.arabic?"△":"TRIANGLE",muted,0.05f);
 }
 
@@ -597,7 +599,6 @@ void searchField(Canvas& c, float x, float y, float w, string_view text, bool qu
     c.ring(x+84,cy-3,7,2.4f,face);c.line(x+89,cy+2,x+95,cy+8,2.6f,face);
     fitted(c,Face::bold,18,x+110,cy,text,w-110-24,query?face:muted);
 }
-const char* queryText(const Model& m) {return m.searchText?m.searchText:"";}
 const char* storeCatalogText(const Model& m, char* buffer, std::size_t size) {
     const char* query=queryText(m);
     if(*query)std::snprintf(buffer,size,"\xE2\x80\x9C%.90s\xE2\x80\x9D \xC2\xB7 new search",query);
