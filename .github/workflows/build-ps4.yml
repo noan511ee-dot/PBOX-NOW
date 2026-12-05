@@ -45,6 +45,12 @@ jobs:
             python3-pip python3-venv tar unzip xz-utils \
             cmake ninja-build meson glslang-tools autoconf automake libtool nasm \
             zlib1g-dev libzstd-dev
+          # The OpenOrbis PkgTool.Core binary is an older host tool and needs
+          # OpenSSL 1.1; this is host-only and is never copied into PS4_SYSROOT.
+          curl -fL --retry 5 \
+            https://archive.ubuntu.com/ubuntu/pool/main/o/openssl/libssl1.1_1.1.1f-1ubuntu2_amd64.deb \
+            -o "$RUNNER_TEMP/libssl1.1.deb"
+          sudo dpkg -i "$RUNNER_TEMP/libssl1.1.deb"
           # Ubuntu 24.04's base archive does not guarantee LLVM 21.
           curl -fsSL https://apt.llvm.org/llvm-snapshot.gpg.key \
             | sudo gpg --dearmor --yes -o /usr/share/keyrings/llvm-archive-keyring.gpg
