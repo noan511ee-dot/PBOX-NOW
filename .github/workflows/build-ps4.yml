@@ -141,7 +141,17 @@ jobs:
           PY
           if [ ! -s "$PS4_MESA_BUILD/src/amd/vulkan/libvulkan_radeon.a" ] || \
              [ ! -s "$PS4_MESA_BUILD/src/compiler/nir/libnir.a" ]; then
-            bash "$PS4_KIT/gpu/build-mesa.sh"
+            mesa_ok=0
+            for attempt in 1 2 3; do
+              if bash "$PS4_KIT/gpu/build-mesa.sh"; then
+                mesa_ok=1
+                break
+              fi
+              echo "Mesa build/fetch attempt $attempt failed; retrying after a clean partial build."
+              rm -rf "$PS4_MESA_BUILD"
+              sleep $((attempt * 10))
+            done
+            test "$mesa_ok" -eq 1
           fi
 
       - name: Prefer compatible PacBrew static libraries
