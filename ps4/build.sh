@@ -31,6 +31,17 @@ s = s.replace('nfs_pread(m_nfs, static_cast<nfsfh*>(file), buffer, size, offset)
               'nfs_pread(m_nfs, static_cast<nfsfh*>(file), offset, size, buffer)')
 p.write_text(s)
 PY
+python3 - "$KIT/gpu/ps4_vk_wsi.cpp" <<'PY'
+import sys
+from pathlib import Path
+p = Path(sys.argv[1])
+s = p.read_text()
+marker = '/* PBOX-NOW OpenOrbis VideoOut compatibility */'
+if marker not in s:
+    s = (marker + '\n#ifndef ORBIS_VIDEO_OUT_FLIP_HSYNC\n#define ORBIS_VIDEO_OUT_FLIP_HSYNC 2\n#endif\n'
+          '#ifndef ORBIS_VIDEO_OUT_TILING_MODE_LINEAR\n#define ORBIS_VIDEO_OUT_TILING_MODE_LINEAR 1\n#endif\n\n' + s)
+    p.write_text(s)
+PY
 # Read the PS4 manifest, never the legacy PS5 sce_sys/param.json.
 TITLE_ID="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["titleId"])' "$HERE/app.json")"
 APP_TITLE="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["title"])' "$HERE/app.json")"
