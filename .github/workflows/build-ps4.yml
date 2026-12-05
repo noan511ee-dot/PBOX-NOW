@@ -156,11 +156,12 @@ jobs:
           curl -fL --retry 5 "https://github.com/PacBrew/pacbrew-packages/releases/download/1.0.0/pacbrew-ps4-openorbis-1.0.0.tar.xz" -o "$bundle"
           if tar -tJf "$bundle" | grep -Eq '/lib/(libz|libssl|libcrypto|libcurl|libavcodec|libswscale|libavutil|libsmb2|libnfs)\.a$'; then
             echo 'PacBrew contains target static archives; extracting only missing archives and headers.'
-            tar -xJf "$bundle" -C "$RUNNER_TEMP" --wildcards \
-              '*/lib/libz.a' '*/lib/libssl.a' '*/lib/libcrypto.a' '*/lib/libcurl.a' \
-              '*/lib/libavcodec.a' '*/lib/libswscale.a' '*/lib/libavutil.a' '*/lib/libsmb2.a' '*/lib/libnfs.a' \
-              '*/include/*' || true
-            find "$RUNNER_TEMP" -type f \( -name 'libz.a' -o -name 'libssl.a' -o -name 'libcrypto.a' -o -name 'libcurl.a' -o -name 'libavcodec.a' -o -name 'libswscale.a' -o -name 'libavutil.a' -o -name 'libsmb2.a' -o -name 'libnfs.a' \) -exec cp -n {} "$PS4_SYSROOT/lib/" \;
+            while IFS= read -r archive; do
+              name="$(basename "$archive")"
+              if [ ! -s "$PS4_SYSROOT/lib/$name" ]; then
+                tar -xJOf "$bundle" "$archive" > "$PS4_SYSROOT/lib/$name"
+              fi
+            done < <(tar -tJf "$bundle" | grep -E '/lib/(libz|libssl|libcrypto|libcurl|libavcodec|libswscale|libavutil|libsmb2|libnfs)\.a$' || true)
           fi
 
       - name: Cross-compile missing PS4 target libraries
