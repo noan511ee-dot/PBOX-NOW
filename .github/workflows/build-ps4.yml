@@ -63,9 +63,9 @@ jobs:
             ${{ github.workspace }}/../ps4-kit
             ${{ github.workspace }}/../openorbis
             ${{ github.workspace }}/../ps4kit-build
-          key: pbox-ps4-${{ runner.os }}-clang21-openorbis-v0.5.4-${{ hashFiles('ps4/check-build-env.sh', 'ps4/build-deps.sh', 'ps4/build.sh') }}
+          key: pbox-ps4-${{ runner.os }}-clang21-pacbrew-1.0.0-${{ hashFiles('ps4/check-build-env.sh', 'ps4/build-deps.sh', 'ps4/build.sh') }}
           restore-keys: |
-            pbox-ps4-${{ runner.os }}-clang21-openorbis-v0.5.4-
+            pbox-ps4-${{ runner.os }}-clang21-pacbrew-1.0.0-
 
       - name: Fetch ps4-kit
         shell: bash
@@ -81,7 +81,7 @@ jobs:
       - name: Install OpenOrbis target SDK
         shell: bash
         env:
-          OPENORBIS_VERSION: v0.5.4
+          PACBREW_VERSION: '1.0.0'
         run: |
           set -euxo pipefail
           OO="$GITHUB_WORKSPACE/../openorbis"
@@ -89,18 +89,18 @@ jobs:
             rm -rf "$OO" "$RUNNER_TEMP/openorbis"
             mkdir -p "$RUNNER_TEMP/openorbis"
             curl -fL --retry 5 \
-              "https://github.com/OpenOrbis/OpenOrbis-PS4-Toolchain/releases/download/${OPENORBIS_VERSION}/toolchain-llvm-18.tar.gz" \
+              "https://github.com/PacBrew/pacbrew-packages/releases/download/${PACBREW_VERSION}/pacbrew-ps4-openorbis-${PACBREW_VERSION}.tar.xz" \
               -o "$RUNNER_TEMP/openorbis/openorbis.tar.gz"
-            tar -xzf "$RUNNER_TEMP/openorbis/openorbis.tar.gz" -C "$RUNNER_TEMP/openorbis"
+            tar -xJf "$RUNNER_TEMP/openorbis/openorbis.tar.gz" -C "$RUNNER_TEMP/openorbis"
             mkdir -p "$OO"
-            cp -a "$RUNNER_TEMP/openorbis/OpenOrbis/PS4Toolchain/." "$OO/"
+            cp -a "$RUNNER_TEMP/openorbis/opt/pacbrew/ps4/openorbis/." "$OO/"
           fi
           test -s "$OO/cmake/ps4.cmake"
           test -s "$OO/include/orbis/VideoOut.h"
           test -x "$OO/bin/linux/create-fself"
           test -x "$OO/bin/linux/create-gp4"
-          # OpenOrbis releases keep create-fself under bin/linux; ps4-kit.cmake
-          # checks the historical top-level path as well.
+          # Keep both layouts usable: ps4-kit.cmake checks the historical
+          # top-level path while make-pkg.sh uses bin/linux.
           ln -sfn linux/create-fself "$OO/bin/create-fself"
           chmod +x "$OO/bin/linux/create-fself" "$OO/bin/linux/create-gp4" "$OO/bin/linux/PkgTool.Core" || true
 
