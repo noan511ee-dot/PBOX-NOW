@@ -206,7 +206,7 @@ jobs:
           bash ps4/build.sh
           test -s out/PBOX-NOW.pkg
           test -s out/PBOX-NOW.pkg.sha256
-          sha256sum -c out/PBOX-NOW.pkg.sha256
+          (cd out && sha256sum -c PBOX-NOW.pkg.sha256)
 
       - name: Upload PBOX-NOW PKG artifact
         if: success()
