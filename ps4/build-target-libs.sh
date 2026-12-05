@@ -17,7 +17,7 @@ fetch(){ local url="$1" dir="$2"; if [ ! -d "$BUILD/src/$dir" ]; then curl -fL -
 fetch https://zlib.net/fossils/zlib-1.3.1.tar.gz zlib
 if [ ! -s "$SYSROOT/lib/libz.a" ]; then cmake -S "$BUILD/src/zlib" -B "$BUILD/zlib" -G Ninja -DCMAKE_TOOLCHAIN_FILE="$KIT/toolchain/ps4-kit-toolchain.cmake" -DCMAKE_INSTALL_PREFIX="$SYSROOT" -DZLIB_BUILD_TESTING=OFF -DBUILD_SHARED_LIBS=OFF; cmake --build "$BUILD/zlib" -j"$JOBS"; cmake --install "$BUILD/zlib"; fi
 fetch https://github.com/openssl/openssl/releases/download/openssl-3.2.4/openssl-3.2.4.tar.gz openssl
-if [ ! -s "$SYSROOT/lib/libcrypto.a" ] || [ ! -s "$SYSROOT/lib/libssl.a" ]; then cd "$BUILD/src/openssl"; ./Configure linux-generic64 no-shared no-tests no-zlib no-asm --prefix="$SYSROOT" --openssldir="$SYSROOT"; make -j"$JOBS" build_sw; make install_sw; fi
+if [ ! -s "$SYSROOT/lib/libcrypto.a" ] || [ ! -s "$SYSROOT/lib/libssl.a" ]; then cd "$BUILD/src/openssl"; make clean >/dev/null 2>&1 || true; ./Configure linux-generic64 no-shared no-tests no-apps no-zlib no-asm --prefix="$SYSROOT" --openssldir="$SYSROOT"; make -j"$JOBS" build_sw; make install_sw; fi
 fetch https://curl.se/download/curl-8.10.1.tar.xz curl
 if [ ! -s "$SYSROOT/lib/libcurl.a" ]; then cmake -S "$BUILD/src/curl" -B "$BUILD/curl" -G Ninja -DCMAKE_TOOLCHAIN_FILE="$KIT/toolchain/ps4-kit-toolchain.cmake" -DCMAKE_INSTALL_PREFIX="$SYSROOT" -DBUILD_SHARED_LIBS=OFF -DBUILD_CURL_EXE=OFF -DBUILD_TESTING=OFF -DCURL_USE_OPENSSL=ON -DCURL_ZLIB=ON -DHTTP_ONLY=OFF -DCMAKE_USE_LIBSSH2=OFF; cmake --build "$BUILD/curl" -j"$JOBS"; cmake --install "$BUILD/curl"; fi
 fetch https://ffmpeg.org/releases/ffmpeg-7.0.2.tar.xz ffmpeg
