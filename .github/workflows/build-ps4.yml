@@ -125,6 +125,17 @@ jobs:
         run: |
           set -euxo pipefail
           source "$PS4_KIT/toolchain/env.sh"
+          # Meson's host probe can incorrectly advertise glibc qsort_s while
+          # cross-compiling against the OpenOrbis/PS4 C library.
+          python3 - "$PS4_KIT/gpu/build-mesa.sh" <<'PY'
+          import sys
+          from pathlib import Path
+          p = Path(sys.argv[1])
+          s = p.read_text()
+          if "-DHAVE_QSORT_S=0" not in s:
+              s = s.replace("'-D_BSD_SOURCE',", "'-D_BSD_SOURCE', '-DHAVE_QSORT_S=0',")
+              p.write_text(s)
+          PY
           if [ ! -s "$PS4_MESA_BUILD/src/amd/vulkan/libvulkan_radeon.a" ] || \
              [ ! -s "$PS4_MESA_BUILD/src/compiler/nir/libnir.a" ]; then
             bash "$PS4_KIT/gpu/build-mesa.sh"
