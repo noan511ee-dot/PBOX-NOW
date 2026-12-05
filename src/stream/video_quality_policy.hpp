@@ -1,0 +1,34 @@
+#pragma once
+
+#include "stream_settings.hpp"
+
+namespace opennow::video
+{
+
+struct QualityTuning
+{
+    int fec_repair_min_percent;
+    int fec_repair_percent;
+    int fec_repair_max_percent;
+    int pacing_groups;
+    int pacing_min_packets_per_group;
+    int pacing_max_delay_us;
+    float denoise_strength;
+    float sharpen_strength;
+    bool preserve_reference_deblocking;
+};
+
+inline QualityTuning ResolveQualityTuning(QualityMode mode)
+{
+    if (mode == QualityMode::original)
+        return {5, 5, 35, 5, 15, 1000, 0.0f, 0.0f, false};
+
+    if (mode == QualityMode::clarity)
+        return {8, 10, 30, 8, 8, 1500, 0.13f, 0.20f, true};
+
+    // A small resilience budget and a single spatial shader pass improve
+    // dynamic scenes without adding a queued frame or raising max bitrate.
+    return {6, 8, 30, 6, 10, 1250, 0.10f, 0.14f, true};
+}
+
+} // namespace opennow::video

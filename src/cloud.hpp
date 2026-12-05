@@ -1,0 +1,113 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#pragma once
+#include "gfn.hpp"
+#include "region.hpp"
+#include "stream/stream_settings.hpp"
+struct cJSON;
+namespace opennow {
+using TrustEndpoint=bool(*)(void*,const char*);
+struct Game { char id[96]{}, title[160]{}, store[48]{}, art[160]{}, hero[160]{}; bool owned=false,supportsPersistence=false; };
+enum class CloudState { idle, loading, catalog, starting, queued, ready, failed };
+enum class CatalogSource { browse, library };
+enum class RecoveryResult { none, pending, conflict, failed };
+constexpr unsigned catalogPageSize=24;
+constexpr unsigned catalogMaxPages=128;
+constexpr unsigned emptyPageSkips=12;
+enum class SignalingSource { none, explicitUrl, streamConnection, alternateConnection, sessionControl };
+struct CloudView {
+    CloudState state=CloudState::idle;
+    Game games[60]{};
+    unsigned count=0, selected=0;
+    unsigned revision=0;
+    unsigned page=0;
+    int queuePosition=-1;
+    int setupStep=-1;
+    bool hasNext=false;
+    bool launchError=false;
+    bool sessionConflict=false;
+    Game current{};
+    char message[192]{};
+};
+struct Session {
+    char id[128]{}, signaling[1024]{}, mediaIp[128]{};
+    int mediaPort=0;
+    SignalingSource signalingSource=SignalingSource::none;
+    StreamSettings settings{};
+    unsigned audioChannels=2;
+    bool recovered=false;
+};
+static_assert(std::is_trivially_copyable_v<Session> && std::is_standard_layout_v<Session>);
+class Cloud {
+public:
+    Cloud(Request r,void* c,TrustEndpoint trust=nullptr):request_(r),context_(c),trust_(trust){}
+    void load(const char* jwt,const char* device,const char* search="",bool next=false) noexcept;
+    void loadPage(CatalogSource source,unsigned page,const char* jwt,const char* device,int direction=1) noexcept;
+    void select(int delta) noexcept;
+    void focus(unsigned index) noexcept;
+    void launch(const char* jwt,const char* device,std::uint64_t now,const StreamSettings& settings={},unsigned audioChannels=2) noexcept;
+    void launchEntry(CatalogSource source,unsigned index,const char* jwt,const char* device,std::uint64_t now,const StreamSettings& settings,unsigned audioChannels=2) noexcept;
+    void launchId(const char* appId,const char* store,const char* jwt,const char* device,std::uint64_t now,const StreamSettings& settings,unsigned audioChannels=2) noexcept;
+    // A game remembered from an earlier launch (Recent tab); it need not be on a loaded catalog page.
+    void launchGame(const Game& game,const char* jwt,const char* device,std::uint64_t now,const StreamSettings& settings,unsigned audioChannels=2) noexcept;
+    void dismissLaunchError() noexcept;
+    RecoveryResult recover(const char* jwt,const char* device,std::uint64_t now,const StreamSettings& settings,unsigned audioChannels=2,const Session* retained=nullptr,bool allowRetainedResume=true,const Game* requested=nullptr) noexcept;
+    void tick(const char* jwt,const char* device,std::uint64_t now) noexcept;
+    // Ends this app's cloud session. endOther: also a session found but not adopted (another
+    // device's, from a launch conflict or recovery): only when the user asked (End session), never
+    // on quit, sign-out or a tile escape.
+    bool stop(const char* jwt,const char* device,bool endOther=false) noexcept;
+    void reset() noexcept;
+    bool selectRegion(const char* name) noexcept;
+    // "Free", "Performance", "Ultimate"...; empty when unknown. Needs a connected catalog.
+    bool membership(const char* jwt,const char* device,const char* user,char* out,std::size_t capacity) noexcept;
+    bool refreshRegions(const char* jwt,const char* device) noexcept;
+    const NetworkView& network() const noexcept {return network_;}
+    const CloudView& view() const {return view_;}
+    const CloudView& library() const {return library_;}
+    const Session& session() const {return session_;}
+    bool recoveryRequired() const {return recoveryBlocked_;}
+    // Extra request contexts (same Request function) for parallel region checks.
+    static constexpr unsigned maxDiscoveryWorkers=3;
+    void setDiscoveryContexts(void* const* contexts,unsigned count) noexcept {
+        discoveryCount_=count<maxDiscoveryWorkers?count:maxDiscoveryWorkers;
+        for(unsigned i=0;i<discoveryCount_;++i)discovery_[i]=contexts[i];
+    }
+private:
+    void fail(const char*) noexcept;
+    void failLaunch(const char*) noexcept;
+    bool connect(const char* jwt,const char* device,CloudView& target,bool refresh=false) noexcept;
+    bool allocationEndpoint(const char* jwt,const char* device,CloudView& target) noexcept;
+    bool fetchPage(CatalogSource source,unsigned page,const char* jwt,const char* device) noexcept;
+    void start(const Game& game,const char* jwt,const char* device,std::uint64_t now,const StreamSettings& settings,unsigned audioChannels) noexcept;
+    bool parseSession(const Response&) noexcept;
+    struct RemoteSeat {char id[128]{},appId[96]{},base[512]{},control[512]{};};
+    void remoteSeat(const cJSON*,const char*) noexcept;
+    void answerAds(const cJSON*) noexcept;
+    void clearSession() noexcept;
+    bool controlEndpoint(const cJSON*,char*,std::size_t) noexcept;
+    Request request_;void* context_;
+    void* discovery_[maxDiscoveryWorkers]{};unsigned discoveryCount_=0;
+    char lastNote_[384]{};
+    char answeredAds_[8][96]{};unsigned adsAnswered_=0;
+    const char* lastJwt_=nullptr;const char* lastDevice_=nullptr;
+    TrustEndpoint trust_;
+    CloudView view_{},library_{};Session session_{};
+    NetworkView network_{};
+    StreamSettings allocationSettings_{};
+    char base_[512]{},vpc_[128]{},search_[128]{};
+    char allocationBase_[512]{},regionOrigins_[maxRegions][272]{};
+    char controlBase_[512]{};
+    RemoteSeat remote_{};
+    char remoteIds_[32][128]{};
+    unsigned remoteCount_=0,pollFailures_=0,resumePolls_=0;
+    unsigned audioCapacity_=2;
+    bool recoveryBlocked_=false,resumePending_=false;
+    std::uint64_t conflictUntil_=0,resumeDeadline_=0,currentNow_=0;
+    char browseCursors_[catalogMaxPages][128]{},libraryCursors_[catalogMaxPages][128]{};
+    std::uint64_t nextPoll_=0;
+};
+bool trustedCloudUrl(const char*) noexcept;
+bool parseCatalog(const Response&,CloudView&,char*,std::size_t,bool ownedOnly=false) noexcept;
+bool ownedLibraryStatus(const char* status) noexcept;
+bool artworkUrl(const char* url) noexcept;
+}

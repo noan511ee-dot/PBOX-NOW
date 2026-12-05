@@ -1,0 +1,13 @@
+{
+  "title": "PBOX-NOW",
+  "credit": "By PBOX-NOW",
+  "titleId": "PBOX00001",
+  "contentSuffix": "PBOXNOW000000001",
+  "version": "01.00",
+  "packageFile": "PBOX-NOW.pkg",
+  "storageRoot": "/data/pbox-now",
+  "platform": "PS4",
+  "upstream": "OpenNOW-PS4",
+  "license": "GPL-3.0-or-later",
+  "modifiedDate": "2026-12-05"
+}
