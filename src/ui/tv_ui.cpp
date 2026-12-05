@@ -26,10 +26,12 @@ using std::string_view;
 constexpr Color rgb(unsigned hex) {
     return static_cast<Color>(0xff000000U|((hex&0xffU)<<16)|(hex&0xff00U)|((hex>>16)&0xffU));
 }
-constexpr Color shell=rgb(0x050B17), face=rgb(0xF2F7FF), faceText=rgb(0x050B17), accent=rgb(0x00B8FF);
-constexpr Color muted=rgb(0xA2B7D1), dim=rgb(0x667D9C), black=rgb(0x000000);
-constexpr Color mint=rgb(0x68E9B2), violet=rgb(0x087BFF), yellow=rgb(0xFFD166), coral=rgb(0xFF8A80);
-constexpr Color sheetFill=rgb(0x081426);
+// PBOX-NOW dashboard palette: near-black surfaces with the neon-lime identity
+// from the supplied reference design. Keep the high-contrast face colors for PS4.
+constexpr Color shell=rgb(0x070909), face=rgb(0xF4F7F2), faceText=rgb(0x071006), accent=rgb(0x8BFF00);
+constexpr Color muted=rgb(0xD2D8CF), dim=rgb(0x7E8A7A), black=rgb(0x000000);
+constexpr Color mint=rgb(0x9DFF24), violet=rgb(0x52A800), yellow=rgb(0xFFD166), coral=rgb(0xFF8A80);
+constexpr Color sheetFill=rgb(0x0D120D);
 constexpr unsigned glassAlpha=184, strongAlpha=240, seamAlpha=36;
 constexpr float hintY=984;
 
@@ -261,7 +263,7 @@ void hintRow(Canvas& c, const Hint* items, unsigned count, float x, float cy=hin
 const char* tr(const Model& m, const char* en) {
     if(!m.arabic)return en;
     struct Pair { const char* e; const char* a; };
-    static constexpr Pair pairs[]={{"LIBRARY","المكتبة"},{"RECENT","الأخيرة"},{"GAMES","الألعاب"},{"SETTINGS","الإعدادات"},
+    static constexpr Pair pairs[]={{"HOME","الرئيسية"},{"LIBRARY","مكتبتي"},{"RECENT","الأخيرة"},{"GAMES","الألعاب"},{"SETTINGS","الإعدادات"},
         {"Streaming","البث"},{"Display & audio","الشاشة والصوت"},{"Input & controllers","الإدخال ووحدات التحكم"},{"Cover art & cache","الأغلفة والتخزين"},{"Account","الحساب"},{"About","حول"},{"Network","الشبكة"},{"Language","اللغة"},
         {"English","English"},{"Arabic","العربية"},{"Close app","إغلاق التطبيق"},{"Select","اختيار"},{"Sections","الأقسام"},{"Settings","الإعدادات"},{"Saved on this PS4","تم الحفظ على هذا الجهاز"}};
     for(const auto& p:pairs)if(std::strcmp(en,p.e)==0)return p.a;
@@ -271,7 +273,7 @@ const char* tr(const Model& m, const char* en) {
 void topNavigation(Canvas& c, const Model& m) {
     struct Destination { const char* name; Section section; };
     // Labels match the existing L1/R1 section order and functions.
-    const Destination items[]={{tr(m,"LIBRARY"),Section::library},{tr(m,"RECENT"),Section::recent},
+    const Destination items[]={{tr(m,"HOME"),Section::library},{tr(m,"RECENT"),Section::recent},
         {tr(m,"GAMES"),Section::browse},{tr(m,"SETTINGS"),Section::settings}};
     constexpr float x=600, step=180, y=30;
     const float active=follow(m,motionKey(navAnim),static_cast<float>(m.section),30,0.001f);
@@ -283,11 +285,12 @@ void topNavigation(Canvas& c, const Model& m) {
 
 void chrome(Canvas& c, const Model& m, string_view title, bool nav, const Hint* left, unsigned leftCount, const Hint* right, unsigned rightCount, bool bottom=true) {
     layer(c,1,0,0);
-    c.roundRect(32,20,1856,90,18,shell,244);
-    c.roundRect(64,109,1792,1,0,violet,78);
+    c.roundRect(32,20,1856,90,18,shell,248);
+    c.roundRect(64,109,1792,2,0,accent,96);
     c.imageScaled(64,24,72,72,pboxLogoPixels,180,180,10);
     label(c,Face::black,25,150,48,PBOX_APP_NAME,face,0.02f);
     label(c,Face::mono,12,150,77,PBOX_APP_CREDIT,accent,0.04f);
+    label(c,Face::semibold,13,232,101,m.arabic?"بث سحابي":"CLOUD GAMING",muted,0.03f);
     if(nav)topNavigation(c,m);
     else fitted(c,Face::black,24,620,60,title,700,face);
     const bool signedIn=m.login.state==State::authenticated;
@@ -343,7 +346,7 @@ float actionButton(Canvas& c, const Button& b, float x, float y, float h=72, flo
 
 float lerp(float a, float b, float t) {return a+(b-a)*t;}
 void screenBase(Canvas& c, Color tint) {
-    const Color base=mix(shell,tint,0.12f);
+    const Color base=mix(shell,tint,0.06f);
     for(unsigned row=0;row<1080;++row) {
         const Color color=row<432?mix(base,accent,0.07f*(1-row/432.0f)):base;
         c.rectangle(0,row,1920,1,color);
@@ -633,7 +636,7 @@ void arabicLabel(Canvas& c, const PboxArabicMask& mask, float x, float y, Color 
 void featuredHero(Canvas& c, const Model& m, const CloudView& v, unsigned focus) {
     const Game& game=v.games[focus];
     constexpr float x=96, y=144, w=1728, h=330, ix=136;
-    c.verticalGradient(x,y,w,h,18,sheetFill,rgb(0x0A2141));
+    c.verticalGradient(x,y,w,h,18,sheetFill,rgb(0x17330E));
     const Clip saved=c.clip();
     c.setClip(x,y,w,h);
     if(wantHero(m,&game)) {
@@ -681,7 +684,8 @@ void collectionHeading(Canvas& c, const Model& m, const CloudView& v) {
     if(recent)std::snprintf(text,sizeof(text),"RECENTLY PLAYED  /  %u games",v.count);
     else if(v.page||v.hasNext)std::snprintf(text,sizeof(text),"YOUR LIBRARY  /  %u games  /  page %u",v.count,v.page+1);
     else std::snprintf(text,sizeof(text),"YOUR LIBRARY  /  %u games",v.count);
-    fitted(c,Face::mono,14,96+mask.width+24,514,text,850,muted,0.02f);
+    const float headingX=96+(m.arabic?mask.width+24:0);
+    fitted(c,Face::mono,14,headingX,514,text,850,muted,0.02f);
     if(!recent)searchField(c,1384,485,440,storeCatalogText(m,text,sizeof(text)),false);
 }
 
@@ -714,7 +718,7 @@ void libraryScreen(Canvas& c, const Model& m) {
         }
     } else {
         if(m.arabic)arabicLabel(c,pboxArabicLibrary,96,147,accent);
-        eyebrow(c,220,164,"Your GeForce NOW library");
+        eyebrow(c,m.arabic?220:96,164,"Your GeForce NOW library");
         centeredMessage(c,960,530,1100,msg);
     }
     catalogChrome(c,m,"Library",v,hasGames,msg);
@@ -732,7 +736,7 @@ void recentScreen(Canvas& c, const Model& m) {
         landscapeGrid(c,m,v);
     } else {
         if(m.arabic)arabicLabel(c,pboxArabicRecent,96,142,accent);
-        eyebrow(c,320,164,"Played on this PS4");
+        eyebrow(c,m.arabic?320:96,164,"Played on this PS4");
         const Message msg=m.screen==Screen::catalogLoading?Message{"Loading recent games\xE2\x80\xA6","Reading games played on this PS4.",{},{}}:
             m.screen==Screen::catalogError?Message{"Recent games unavailable",*v.message?v.message:"No details reported",{},{}}:
             Message{"No recent games","Games you play show up here.",{},{}};
