@@ -657,7 +657,7 @@ void featuredHero(Canvas& c, const Model& m, const CloudView& v, unsigned focus)
     c.setClip(saved);
     c.roundRectStroke(x,y,w,h,18,1,violet,150);
     label(c,Face::black,35,ix,190,PBOX_APP_NAME,face,0.015f);
-    arabicLabel(c,pboxArabicSlogan,430,171,accent);
+    if(m.arabic)arabicLabel(c,pboxArabicSlogan,430,171,accent);
     drawWrapped(c,Face::black,42,ix,224,48,game.title,830,2,face);
     char text[192];
     std::snprintf(text,sizeof(text),"%s \xC2\xB7 %s",storeName(game.store),m.section==Section::recent?"Played on this PS4":"Your GeForce NOW library");
@@ -667,7 +667,7 @@ void featuredHero(Canvas& c, const Model& m, const CloudView& v, unsigned focus)
     c.roundRect(ix,383,314,66,12,violet);
     glyph(c,Glyph::cross,ix+18,416,30,face,faceText);
     if(!nextPage&&!retry) {
-        arabicLabel(c,pboxArabicDetails,ix+66,390,face);
+        if(m.arabic)arabicLabel(c,pboxArabicDetails,ix+66,390,face);
         label(c,Face::extrabold,12,ix+66,435,"Open details & play",face);
     } else fitted(c,Face::extrabold,17,ix+66,416,retry?"Retry catalog page":v.state==CloudState::loading?"Loading next page":"Load next page",224,face);
     std::snprintf(text,sizeof(text),"%u / %u \xC2\xB7 %s",focus+1,v.count,storeName(game.store));
@@ -676,7 +676,7 @@ void featuredHero(Canvas& c, const Model& m, const CloudView& v, unsigned focus)
 void collectionHeading(Canvas& c, const Model& m, const CloudView& v) {
     const bool recent=m.section==Section::recent;
     const auto& mask=recent?pboxArabicRecent:pboxArabicLibrary;
-    arabicLabel(c,mask,96,493,face);
+    if(m.arabic)arabicLabel(c,mask,96,493,face);
     char text[160];
     if(recent)std::snprintf(text,sizeof(text),"RECENTLY PLAYED  /  %u games",v.count);
     else if(v.page||v.hasNext)std::snprintf(text,sizeof(text),"YOUR LIBRARY  /  %u games  /  page %u",v.count,v.page+1);
@@ -713,7 +713,7 @@ void libraryScreen(Canvas& c, const Model& m) {
             fitted(c,Face::semibold,15,114,927,error,1692,coral);
         }
     } else {
-        arabicLabel(c,pboxArabicLibrary,96,147,accent);
+        if(m.arabic)arabicLabel(c,pboxArabicLibrary,96,147,accent);
         eyebrow(c,220,164,"Your GeForce NOW library");
         centeredMessage(c,960,530,1100,msg);
     }
@@ -731,7 +731,7 @@ void recentScreen(Canvas& c, const Model& m) {
         collectionHeading(c,m,v);
         landscapeGrid(c,m,v);
     } else {
-        arabicLabel(c,pboxArabicRecent,96,142,accent);
+        if(m.arabic)arabicLabel(c,pboxArabicRecent,96,142,accent);
         eyebrow(c,320,164,"Played on this PS4");
         const Message msg=m.screen==Screen::catalogLoading?Message{"Loading recent games\xE2\x80\xA6","Reading games played on this PS4.",{},{}}:
             m.screen==Screen::catalogError?Message{"Recent games unavailable",*v.message?v.message:"No details reported",{},{}}:

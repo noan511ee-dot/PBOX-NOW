@@ -103,7 +103,13 @@ bool languageArabic=false;
 void setLanguage(bool arabic) noexcept {
     opennow::settingsFile::Saved saved;
     auto status=opennow::settingsFile::load(OPENNOW_SETTINGS_PATH,saved);
-    if(status!=opennow::settingsFile::Status::loaded) { saved.hasSettings=false; saved.settings=publishedDefaults; saved.artworkCache=artworkWanted; }
+    if(status!=opennow::settingsFile::Status::loaded) {
+        // A first launch, or an older v1-v5 record, always starts in English.
+        // Keep the language choice usable even before the streaming settings exist.
+        saved=opennow::settingsFile::Saved{};
+        saved.hasSettings=false; saved.settings=publishedDefaults; saved.artworkCache=artworkWanted;
+        saved.language=opennow::settingsFile::Language::english;
+    }
     saved.language=arabic?opennow::settingsFile::Language::arabic:opennow::settingsFile::Language::english;
     if(opennow::settingsFile::save(OPENNOW_SETTINGS_PATH,saved)==0) languageArabic=arabic;
 }
@@ -1691,7 +1697,14 @@ int main(int argc,char** argv) {
     static opennow::art::Cache cache(opennow::art::httpsFetch,nullptr,storageError?nullptr:OPENNOW_ARTWORK_CACHE_PATH);
     {
         opennow::settingsFile::Saved saved;
-        if(opennow::settingsFile::load(OPENNOW_SETTINGS_PATH,saved)==opennow::settingsFile::Status::loaded) { artworkWanted=saved.artworkCache; languageArabic=saved.language==opennow::settingsFile::Language::arabic; }
+        const auto status=opennow::settingsFile::load(OPENNOW_SETTINGS_PATH,saved);
+        // Missing/corrupt/legacy settings deliberately fall back to English on the
+        // first screen. Arabic is restored only from a valid v6 language record.
+        languageArabic=false;
+        if(status==opennow::settingsFile::Status::loaded) {
+            artworkWanted=saved.artworkCache;
+            languageArabic=saved.language==opennow::settingsFile::Language::arabic;
+        }
         cache.setDiskEnabled(artworkWanted);
     }
     void* thread=nullptr;
