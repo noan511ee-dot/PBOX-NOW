@@ -559,9 +559,11 @@ void landscapeGrid(Canvas& c, const Model& m, const CloudView& v) {
     const float scroll=follow(m,motionKey(scrollAnim,section),static_cast<float>(focusRow?focusRow-1:0),22,0.002f);
     const float ringRow=follow(m,motionKey(ringAnim,section),static_cast<float>(focusRow),22,0.002f);
     const float ringColumn=follow(m,motionKey(ringAnim,section,1),static_cast<float>(focus%columns),36,0.002f);
-    constexpr float x=96, y=553, stepX=248, stepY=196, clipBottom=940;
+    constexpr float x=52, y=558, stepX=258, stepY=238, clipBottom=1040;
     const Clip saved=c.clip();
-    c.setClip(84,y-10,1752,clipBottom-y+10);
+    c.setClip(40,y-10,1840,clipBottom-y+10);
+    if(m.section==Section::library&&((slots+columns-1)/columns)>1)
+        label(c,Face::black,24,52,y+stepY-34,m.arabic?"مكتبتي":"MY LIBRARY",face);
     for(unsigned i=0;i<slots;++i) {
         const float py=std::round(y+(static_cast<float>(i/columns)-scroll)*stepY);
         const float px=x+(i%columns)*stepX;
@@ -635,19 +637,19 @@ void arabicLabel(Canvas& c, const PboxArabicMask& mask, float x, float y, Color 
 }
 void featuredHero(Canvas& c, const Model& m, const CloudView& v, unsigned focus) {
     const Game& game=v.games[focus];
-    constexpr float x=96, y=144, w=1728, h=330, ix=136;
+    constexpr float x=52, y=122, w=1816, h=382, ix=92;
     c.verticalGradient(x,y,w,h,18,sheetFill,rgb(0x17330E));
     const Clip saved=c.clip();
     c.setClip(x,y,w,h);
     if(wantHero(m,&game)) {
         // Fill the banner's right art area without stretching the 16:9 source game art.
-        constexpr float ax=684, aw=1140, ah=aw*art::heroHeight/art::heroWidth;
+        constexpr float ax=650, aw=1218, ah=aw*art::heroHeight/art::heroWidth;
         m.art->draw(c,game.hero,art::Kind::hero,ax,y-(ah-h)*0.28f,aw,ah,0,255);
     } else if(m.art&&*game.art) {
         const auto state=m.art->want(game.art,art::Kind::tile,m.frame);
         if(state==art::State::ready) {
-            constexpr float aw=450, ah=aw*art::tileHeight/art::tileWidth;
-            m.art->draw(c,game.art,art::Kind::tile,1374,y-(ah-h)*0.28f,aw,ah,0,210);
+            constexpr float aw=470, ah=aw*art::tileHeight/art::tileWidth;
+            m.art->draw(c,game.art,art::Kind::tile,1378,y-(ah-h)*0.28f,aw,ah,0,210);
         }
         if(state==art::State::loading)shimmer(c,m,684,y,1140,h,0);
     }
@@ -667,14 +669,14 @@ void featuredHero(Canvas& c, const Model& m, const CloudView& v, unsigned focus)
     fitted(c,Face::semibold,16,ix,351,text,820,muted);
     const bool nextPage=m.focus>=v.count;
     const bool retry=v.state==CloudState::failed;
-    c.roundRect(ix,383,314,66,12,violet);
-    glyph(c,Glyph::cross,ix+18,416,30,face,faceText);
+    c.roundRect(ix,420,330,70,14,accent);
+    glyph(c,Glyph::cross,ix+20,455,32,faceText,accent);
     if(!nextPage&&!retry) {
-        if(m.arabic)arabicLabel(c,pboxArabicDetails,ix+66,390,face);
-        label(c,Face::extrabold,12,ix+66,435,"Open details & play",face);
-    } else fitted(c,Face::extrabold,17,ix+66,416,retry?"Retry catalog page":v.state==CloudState::loading?"Loading next page":"Load next page",224,face);
+        if(m.arabic)arabicLabel(c,pboxArabicDetails,ix+72,426,faceText);
+        label(c,Face::extrabold,15,ix+72,455,m.arabic?"العب الآن":"PLAY NOW",faceText);
+    } else fitted(c,Face::extrabold,17,ix+72,455,retry?"Retry catalog page":v.state==CloudState::loading?"Loading next page":"Load next page",238,faceText);
     std::snprintf(text,sizeof(text),"%u / %u \xC2\xB7 %s",focus+1,v.count,storeName(game.store));
-    labelRight(c,Face::mono,13,1796,443,text,face,0.04f);
+    labelRight(c,Face::mono,13,1818,491,text,face,0.04f);
 }
 void collectionHeading(Canvas& c, const Model& m, const CloudView& v) {
     const bool recent=m.section==Section::recent;
@@ -685,8 +687,13 @@ void collectionHeading(Canvas& c, const Model& m, const CloudView& v) {
     else if(v.page||v.hasNext)std::snprintf(text,sizeof(text),"YOUR LIBRARY  /  %u games  /  page %u",v.count,v.page+1);
     else std::snprintf(text,sizeof(text),"YOUR LIBRARY  /  %u games",v.count);
     const float headingX=96+(m.arabic?mask.width+24:0);
-    fitted(c,Face::mono,14,headingX,514,text,850,muted,0.02f);
-    if(!recent)searchField(c,1384,485,440,storeCatalogText(m,text,sizeof(text)),false);
+    if(recent)fitted(c,Face::mono,14,headingX,514,text,850,muted,0.02f);
+    else {
+        const char* heading=m.arabic?"المفضلة":"MY FAVORITES";
+        label(c,Face::black,24,96,520,heading,face);
+        fitted(c,Face::mono,14,96+textWidth(Face::black,24,heading)+24,520,text,650,muted,0.02f);
+        searchField(c,1378,485,440,storeCatalogText(m,text,sizeof(text)),false);
+    }
 }
 
 const Hint closeAppHint{Glyph::circle,"Close app"};

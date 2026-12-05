@@ -1521,7 +1521,8 @@ int main(int argc,char** argv) {
     for(unsigned i=0;i<4;++i)game(publishedLibrary,i,covers[i][0],covers[i][1],covers[i][2],covers[i][3],true);
     game(publishedLibrary,4,"Dungeons II","XBOX","https://img.nvidiagrid.net/apps/100000011/ZZ/GAME_BOX_ART_01_preview-missing.jpg","",true);
     game(publishedLibrary,5,"Dungeons II","STEAM","","",true);
-    publishedLibrary.state=CloudState::catalog;publishedLibrary.count=6;publishedLibrary.revision=1;
+    for(unsigned i=0;i<8;++i)game(publishedLibrary,6+i,extra[i][0],extra[i][1],"","",true);
+    publishedLibrary.state=CloudState::catalog;publishedLibrary.count=14;publishedLibrary.revision=1;
     for(unsigned i=0;i<4;++i)game(publishedCloud,i,covers[i][0],covers[i][1],covers[i][2],covers[i][3],i==0);
     for(unsigned i=0;i<10;++i)game(publishedCloud,4+i,extra[i][0],extra[i][1],"","",false);
     publishedCloud.state=CloudState::catalog;publishedCloud.count=14;publishedCloud.revision=1;publishedCloud.hasNext=true;
