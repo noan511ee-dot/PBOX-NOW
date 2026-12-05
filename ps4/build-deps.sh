@@ -6,8 +6,8 @@
 # PBOX-NOW fork changes: 2026-12-05 (isolated build prefix).
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
-source "$HOME/ps4-kit/toolchain/env.sh"
-OB="${OB:-$HOME/pbox-build}"
+source "${PS4_KIT:?PS4_KIT is required}/toolchain/env.sh"
+OB="${OB:-${PBOX_BUILD_ROOT:-$HOME/pbox-build}}"
 SRC="$OB/src"
 PREFIX="$OB/deps"
 [ "${1:-}" = clean ] && rm -rf "$OB/build-deps" "$PREFIX" "$SRC/stream-sources" "$SRC/opus-1.5.2"

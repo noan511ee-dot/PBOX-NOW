@@ -14,7 +14,7 @@ fi
 source "$KIT/toolchain/env.sh"
 VERSION="${PBOX_VERSION:-01.00}"
 [[ "$VERSION" =~ ^[0-9]{2}\.[0-9]{2}$ ]] || { echo 'PBOX_VERSION must be XX.YY, e.g. 01.00' >&2; exit 2; }
-OB="${OB:-$HOME/pbox-build}"
+OB="${OB:-${PBOX_BUILD_ROOT:-$HOME/pbox-build}}"
 export OB
 B="${PBOX_APP_BUILD:-$OB/build/app}"
 [ "${1:-}" = clean ] && rm -rf "$B"

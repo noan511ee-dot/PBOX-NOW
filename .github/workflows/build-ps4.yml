@@ -18,6 +18,7 @@ env:
   OPENORBIS: ${{ github.workspace }}/../openorbis
   PS4_SYSROOT: ${{ github.workspace }}/../ps4kit-build/sysroot
   PS4_MESA_BUILD: ${{ github.workspace }}/../ps4kit-build/build/mesa
+  PBOX_BUILD_ROOT: ${{ github.workspace }}/../pbox-build
   CLANG_VER: '21'
   JOBS: '2'
   DEBIAN_FRONTEND: noninteractive
