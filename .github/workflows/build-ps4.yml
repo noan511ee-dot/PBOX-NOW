@@ -76,6 +76,7 @@ jobs:
             rm -rf "$KIT"
             git clone --depth 1 --branch main https://github.com/iHaiDeeZ/ps4-kit.git "$KIT"
           fi
+          find "$KIT" -type f -name '*.sh' -exec chmod +x {} +
           git -C "$KIT" log -1 --oneline
 
       - name: Install OpenOrbis target SDK
