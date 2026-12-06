@@ -82,7 +82,23 @@ if(!arabicFaces[i].data){std::snprintf(p,sizeof(p),"assets/fonts/NotoSansArabic-
 #endif
 if(!arabicFaces[i].data||!stbtt_InitFont(&arabicFaces[i].info,arabicFaces[i].data,stbtt_GetFontOffsetForIndex(arabicFaces[i].data,0)))return false;stbtt_GetFontVMetrics(&arabicFaces[i].info,&arabicFaces[i].ascent,&arabicFaces[i].descent,&gap);}ready=true;return true;}
 bool fontsLoaded() noexcept{return ready;}
-char32_t nextCodepoint(std::string_view text,std::size_t& at) noexcept {const auto b=[&](std::size_t i){return static_cast<unsigned char>(text[i]);};unsigned char lead=b(at);unsigned len=lead<0x80?1:(lead>>5)==6?2:(lead>>4)==14?3:(lead>>3)==30?4:0;if(!len||at+len>text.size()){++at;return 0xFFFD;}char32_t cp=len==1?lead:len==2?lead&31:len==3?lead&15:lead&7;for(unsigned i=1;i<len;++i){if((b(at+i)&0xC0)!=0x80){++at;return 0xFFFD;}cp=(cp<<6)|(b(at+i)&63);}at+=len;return cp;}
+char32_t nextCodepoint(std::string_view text,std::size_t& at) noexcept {
+    if(at>=text.size())return 0xFFFD;
+    const auto byte=[&](std::size_t i){return static_cast<unsigned char>(text[i]);};
+    const unsigned char lead=byte(at);
+    const unsigned len=lead<0x80?1:(lead&0xE0)==0xC0?2:(lead&0xF0)==0xE0?3:(lead&0xF8)==0xF0?4:0;
+    if(!len||at+len>text.size()){++at;return 0xFFFD;}
+    char32_t cp=len==1?lead:len==2?lead&0x1F:len==3?lead&0x0F:lead&0x07;
+    for(unsigned i=1;i<len;++i) {
+        const unsigned char continuation=byte(at+i);
+        if((continuation&0xC0)!=0x80){++at;return 0xFFFD;}
+        cp=(cp<<6)|(continuation&0x3F);
+    }
+    const char32_t minimum=len==1?0:len==2?0x80:len==3?0x800:0x10000;
+    if(cp<minimum||(cp>=0xD800&&cp<=0xDFFF)||cp>0x10FFFF){at+=len;return 0xFFFD;}
+    at+=len;
+    return cp;
+}
 float ascent(Face f,float size) noexcept{return ready?scaleFor(f,size,false)*float(faces[static_cast<unsigned>(f)].ascent):size*.8f;}
 float descent(Face f,float size) noexcept{return ready?-scaleFor(f,size,false)*float(faces[static_cast<unsigned>(f)].descent):size*.2f;}
 float textWidth(Face f,float size,std::string_view t,float tracking) noexcept {if(!ready){std::size_t n=0;for(std::size_t i=0;i<t.size();++n)nextCodepoint(t,i);return float(n*6*bitmapScale(size));}return layout(f,size,t,tracking,[](int,float,bool){});}

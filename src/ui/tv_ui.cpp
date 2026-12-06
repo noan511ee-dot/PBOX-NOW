@@ -274,11 +274,11 @@ const char* tr(const Model& m, const char* en) {
 
 void topNavigation(Canvas& c, const Model& m) {
     struct Destination { const char* name; Section section; };
-    // Order: Home, Games, Library (recent), Settings. L1/R1 still step through the four sections.
-    const Destination items[]={{tr(m,"HOME"),Section::library},{tr(m,"GAMES"),Section::browse},
-        {tr(m,"LIBRARY"),Section::recent},{tr(m,"SETTINGS"),Section::settings}};
+    // Home is the local recent-games landing; Library always opens the GFN-owned library.
+    const Destination items[]={{tr(m,"HOME"),Section::recent},{tr(m,"GAMES"),Section::browse},
+        {tr(m,"LIBRARY"),Section::library},{tr(m,"SETTINGS"),Section::settings}};
     const auto navIndex=[](Section s) {
-        return s==Section::library?0:s==Section::browse?1:s==Section::recent?2:3;
+        return s==Section::recent?0:s==Section::browse?1:s==Section::library?2:3;
     };
     constexpr float first=674, step=180, pillX=557, pillW=1196, pillY=27, pillH=66, tabW=176, tabH=54;
     const float active=follow(m,motionKey(navAnim),static_cast<float>(navIndex(m.section)),30,0.001f);
@@ -323,12 +323,8 @@ void chrome(Canvas& c, const Model& m, string_view title, bool nav, const Hint* 
         label(c,Face::black,nameSize,142,52,"PBOX-",face,0.01f);
         label(c,Face::black,nameSize,142+wp,52,"NOW",accent,0.01f);
         labelRight(c,Face::semibold,15,142+283,88,"BY PBOX-NOW",face,0.02f);
-        const char* latin="CLOUD GAMING  |  ";
-        const char* arabic="ألعاب بلا حدود";
-        const float lw=textWidth(Face::semibold,15,latin,0.02f), aw=textWidth(Face::semibold,16,arabic);
-        const float sx=425-lw-aw;
-        label(c,Face::semibold,15,sx,120,latin,face,0.02f);
-        label(c,Face::semibold,16,sx+lw,120,arabic,face);
+        if(m.arabic) labelRight(c,Face::semibold,16,425,120,"ألعاب بلا حدود",face);
+        else labelRight(c,Face::semibold,15,425,120,"CLOUD GAMING",face,0.02f);
     }
     if(nav)topNavigation(c,m);
     else fitted(c,Face::black,24,560,60,title,900,face);
@@ -351,7 +347,6 @@ void chrome(Canvas& c, const Model& m, string_view title, bool nav, const Hint* 
     if(nav) {
         const Hint sections{Glyph::l1,tr(m,"Sections"),Glyph::r1,nullptr,muted,"/"};
         drawHint(c,sections,960-hintWidth(sections,20,12)/2,1068,20,12);
-        label(c,Face::mono,11,1190,1068,"Based on OpenNOW-PS4 (GPL-3.0)",dim,0.02f);
     }
 }
 
@@ -390,7 +385,9 @@ void screenBase(Canvas& c, Color tint) {
         }
         cached=tint;ready=true;
     }
-    for(unsigned row=0;row<1080;++row)c.rectangle(0,row,1920,1,rows[row]);
+    // Four-pixel cached bands preserve the soft gradient while cutting 1,080
+    // immediate-mode rectangle submissions to 270 per dashboard frame.
+    for(unsigned row=0;row<1080;row+=4)c.rectangle(0,row,1920,std::min(4U,1080U-row),rows[row]);
 }
 bool wantHero(const Model& m, const Game* game) {
     return game&&m.art&&*game->hero&&m.art->want(game->hero,art::Kind::hero,m.frame)==art::State::ready;
@@ -561,12 +558,9 @@ void keycap(Canvas& c, float rightX, float cy, string_view text) {
     c.roundRectStroke(rightX-w,cy-14,w,28,8,1,face,70);
     labelCenter(c,Face::black,13,rightX-w/2,cy,text,muted,0.04f);
 }
-void bilingualHeading(Canvas& c, float x, float cy, const char* en, const char* ar, float size) {
-    label(c,Face::black,size,x,cy,en,face,0.01f);
-    float at=x+textWidth(Face::black,size,en,0.01f)+14;
-    label(c,Face::semibold,size,at,cy,"|",face);
-    at+=textWidth(Face::semibold,size,"|")+14;
-    label(c,Face::semibold,size-2,at,cy,ar,face);
+void localizedHeading(Canvas& c, const Model& m, float x, float cy, const char* en, const char* ar, float size) {
+    const char* text=m.arabic?ar:en;
+    label(c,m.arabic?Face::semibold:Face::black,size,x,cy,text,face,0.01f);
 }
 constexpr float landscapeW=256, landscapeH=170;
 void landscapeCard(Canvas& c, const Model& m, const Game& game, float x, float y, bool focused) {
@@ -623,7 +617,7 @@ void landscapeGrid(Canvas& c, const Model& m, const CloudView& v) {
     if(m.section==Section::library&&rows>1) {
         // The second row gets its own bilingual heading, matching the reference.
         constexpr float hy=y+stepY-48;
-        bilingualHeading(c,49,hy,"MY LIBRARY","مكتبتي",28);
+        localizedHeading(c,m,49,hy,"MY LIBRARY","مكتبتي",28);
         labelRight(c,Face::black,19,1874,hy,m.arabic?tr(m,"See all"):"SEE ALL",accent,0.04f);
     }
     for(unsigned i=0;i<slots;++i) {
@@ -756,10 +750,8 @@ void featuredHero(Canvas& c, const Model& m, const CloudView& v, unsigned focus)
             const float t=1-std::abs(static_cast<float>(r)-13.5f)/14.0f;
             c.rectangle(static_cast<unsigned>(ix+50),static_cast<unsigned>(cy-14+r),static_cast<unsigned>(24*t+0.5f),1,faceText);
         }
-        const float tx=ix+103, tw=textWidth(Face::black,24,"PLAY NOW",0.02f);
-        label(c,Face::black,24,tx,cy,"PLAY NOW",faceText,0.02f);
-        c.roundRect(tx+tw+14,cy-14,2,28,0,faceText,170);
-        label(c,Face::black,24,tx+tw+30,cy,"العب الآن",faceText);
+        const char* play=m.arabic?"العب الآن":"PLAY NOW";
+        labelCenter(c,m.arabic?Face::semibold:Face::black,24,ix+bw/2+12,cy,play,faceText,0.02f);
     } else fitted(c,Face::extrabold,19,ix+40,cy,retry?"Retry catalog page":v.state==CloudState::loading?"Loading next page":"Load next page",360,faceText);
     for(unsigned i=0;i<3;++i)
         c.roundRect(874+i*62.0f,523,44,5,2.5f,i==0?accent:face,i==0?255:80);
@@ -770,11 +762,12 @@ void collectionHeading(Canvas& c, const Model& m, const CloudView& v) {
     const char* en=recent?"RECENTLY PLAYED":"MY FAVORITES";
     const char* ar=recent?"الأخيرة":"مفضلاتي";
     constexpr float y=573;
-    bilingualHeading(c,49,y,en,ar,28);
+    localizedHeading(c,m,49,y,en,ar,28);
     const float capW=textWidth(Face::black,13,"R1",0.04f)+20;
     keycap(c,1874,y,"R1");
-    const float allW=textWidth(Face::semibold,24,"الكل");
-    label(c,Face::semibold,24,1874-capW-14-allW,y,"الكل",face);
+    const char* all=m.arabic?"الكل":"SEE ALL";
+    const float allW=textWidth(m.arabic?Face::semibold:Face::black,m.arabic?24:14,all);
+    label(c,m.arabic?Face::semibold:Face::black,m.arabic?24:14,1874-capW-14-allW,y,all,face);
     keycap(c,1874-capW-14-allW-14,y,"L1");
 }
 
@@ -1957,8 +1950,8 @@ void stageLine(Canvas& c, const Model& m, float cy, int number, const char* text
         labelCenter(c,Face::mono,15,cx,cy,n,muted);
     }
     const bool two=state==1&&sub;
-    label(c,Face::black,21,178,two?cy-10:cy,text,state==0?muted:face);
-    if(two)label(c,Face::semibold,15,178,cy+15,sub,muted);
+    label(c,Face::black,21,196,two?cy-10:cy,text,state==0?muted:face);
+    if(two)label(c,Face::semibold,15,196,cy+15,sub,muted);
 }
 void progress(Canvas& c, const Model& m) {
     const auto& cv=m.session;
@@ -2012,8 +2005,8 @@ void progress(Canvas& c, const Model& m) {
     if(m.streaming) {
         const Hint left[]={{Glyph::touchpad,"Mouse"},{Glyph::options,"Keyboard",Glyph::triangle},{Glyph::options,"Back",Glyph::square}};
         hintRow(c,left,3,120);
-        fitted(c,Face::mono,15,120,930,cv.message,1200,muted);
-    } else fitted(c,Face::mono,15,120,hintY,cv.message,1200,muted);
+        fitted(c,Face::mono,15,144,930,cv.message,1160,muted);
+    } else fitted(c,Face::mono,15,144,hintY,cv.message,1160,muted);
 }
 
 void failure(Canvas& c, const Model& m) {
