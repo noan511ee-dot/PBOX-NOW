@@ -90,6 +90,14 @@ int main() {
         assert(mock.calls==calls&&!std::strcmp(cloud.session().id,"new-fixture"));
         assert(cloud.stop("jwt","device")&&mock.deletes==1);
     }
+    {
+        Mock mock;mock.catalog=R"({"data":{"apps":{"items":[{"id":"app-uuid","title":"Fixture game","gfn":{"playabilityState":"PLAYABLE"},"variants":[{"id":"42","appStore":"XBOX","gfn":{"status":"AVAILABLE","library":{"status":"MANUAL","playStatus":"PLAYABLE"}}}]}]},"userAccount":{"storesData":[{"store":"STEAM"}]}}})";
+        Cloud cloud(request,&mock);cloud.launchId("42","XBOX","jwt","device",1,{});
+        assert(mock.queries==1&&std::strstr(mock.lookup.c_str(),"userAccount { storesData { store }")!=nullptr);
+        auto* launch=cJSON_Parse(mock.launch.c_str());assert(launch);
+        assert(cJSON_IsFalse(cJSON_GetObjectItemCaseSensitive(cJSON_GetObjectItemCaseSensitive(launch,"sessionRequestData"),"accountLinked")));
+        cJSON_Delete(launch);assert(cloud.stop("jwt","device"));
+    }
     {Mock mock;Cloud cloud(request,&mock);cloud.launchId("42","","jwt","device",1,{});assert(mock.posts==1&&!std::strcmp(cloud.view().current.store,"XBOX"));}
     {Mock mock;notStarted(mock,"42","STEAM","store no longer matches");}
     {Mock mock;notStarted(mock,"99","XBOX","not found");}

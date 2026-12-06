@@ -320,7 +320,7 @@ int main() {
     assert(stream.failed());
     clean();
 
-    for (auto state : {PEER_CONNECTION_FAILED, PEER_CONNECTION_CLOSED,PEER_CONNECTION_DISCONNECTED}) {
+    for (auto state : {PEER_CONNECTION_FAILED, PEER_CONNECTION_CLOSED}) {
         assert(stream.start(launch, "test"));
         media.frames = 1;
         nextState = state;
@@ -328,6 +328,26 @@ int main() {
         assert(stream.failed());
         clean();
     }
+
+    assert(stream.start(launch,"test"));
+    media.frames=1;stream.tick(1000000);
+    const auto requestsBeforeDisconnect=keyframeRequests;
+    nextState=PEER_CONNECTION_DISCONNECTED;stream.tick(9000000);
+    assert(!stream.failed()&&stream.active());
+    stream.tick(13999999);
+    assert(!stream.failed()&&stream.active()&&keyframeRequests==requestsBeforeDisconnect);
+    nextState=PEER_CONNECTION_COMPLETED;stream.tick(14000000);
+    assert(!stream.failed()&&stream.active());
+    stream.stop();clean();
+
+    assert(stream.start(launch,"test"));
+    media.frames=1;stream.tick(1000000);
+    nextState=PEER_CONNECTION_DISCONNECTED;stream.tick(9000000);
+    stream.tick(13999999);
+    assert(!stream.failed()&&stream.active());
+    stream.tick(14000000);
+    assert(stream.failed()&&!stream.active());
+    clean();
 
     assert(stream.start(launch, "test"));
     stream.tick(1000000);

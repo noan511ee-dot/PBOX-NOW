@@ -216,16 +216,46 @@ void* probeRegions(void* arg) noexcept {
     return nullptr;
 }
 #define OPENNOW_APP_FIELDS "pageInfo{hasNextPage endCursor}items{id title images{GAME_BOX_ART KEY_ART HERO_IMAGE TV_BANNER} variants{id appStore gfn{status features{__typename ... on GfnSubscriptionFeatureValue{key value} ... on GfnSubscriptionFeatureValueList{key values}} library{status}}}}"
-const char* searchQuery=R"(query GetSearchFilterResults($vpcId:String!,$locale:String!,$fetchCount:Int!,$cursor:String!,$searchString:String!,$filters:AppFilterFields!){apps(vpcId:$vpcId,language:$locale,orderBy:"itemMetadata.relevance:DESC,sortName:ASC",first:$fetchCount,after:$cursor,searchQuery:$searchString,filters:$filters){)" OPENNOW_APP_FIELDS "}}";
-const char* browseQuery=R"(query GetFilterBrowseResults($vpcId:String!,$locale:String!,$fetchCount:Int!,$cursor:String!,$filters:AppFilterFields!){apps(vpcId:$vpcId,language:$locale,orderBy:"itemMetadata.relevance:DESC,sortName:ASC",first:$fetchCount,after:$cursor,filters:$filters){)" OPENNOW_APP_FIELDS "}}";
-const char* libraryQuery=R"(query GetFilterBrowseResults($vpcId:String!,$locale:String!,$fetchCount:Int!,$cursor:String!,$filters:AppFilterFields!){apps(vpcId:$vpcId,language:$locale,orderBy:"variants.gfn.library.lastPlayedDate:DESC,computedValues.libraryAddedDate:DESC,sortName:ASC",first:$fetchCount,after:$cursor,filters:$filters){)" OPENNOW_APP_FIELDS "}}";
-const char* launchQuery=R"(query OpenNowGame($vpcId:String!,$locale:String!,$ids:[Int]!){apps(vpcId:$vpcId,language:$locale,variantIds:$ids){items{id title images{GAME_BOX_ART KEY_ART HERO_IMAGE TV_BANNER} gfn{playabilityState} variants{id appStore gfn{status library{status playStatus}}}}}})";
+const char* searchQuery=R"(query GetSearchFilterResults($vpcId:String!,$locale:String!,$fetchCount:Int!,$cursor:String!,$searchString:String!,$filters:AppFilterFields!){apps(vpcId:$vpcId,language:$locale,orderBy:"itemMetadata.relevance:DESC,sortName:ASC",first:$fetchCount,after:$cursor,searchQuery:$searchString,filters:$filters){)" OPENNOW_APP_FIELDS "} userAccount { storesData { store } }}";
+const char* browseQuery=R"(query GetFilterBrowseResults($vpcId:String!,$locale:String!,$fetchCount:Int!,$cursor:String!,$filters:AppFilterFields!){apps(vpcId:$vpcId,language:$locale,orderBy:"itemMetadata.relevance:DESC,sortName:ASC",first:$fetchCount,after:$cursor,filters:$filters){)" OPENNOW_APP_FIELDS "} userAccount { storesData { store } }}";
+const char* libraryQuery=R"(query GetFilterBrowseResults($vpcId:String!,$locale:String!,$fetchCount:Int!,$cursor:String!,$filters:AppFilterFields!){apps(vpcId:$vpcId,language:$locale,orderBy:"variants.gfn.library.lastPlayedDate:DESC,computedValues.libraryAddedDate:DESC,sortName:ASC",first:$fetchCount,after:$cursor,filters:$filters){)" OPENNOW_APP_FIELDS "} userAccount { storesData { store } }}";
+const char* launchQuery=R"(query OpenNowGame($vpcId:String!,$locale:String!,$ids:[Int]!){apps(vpcId:$vpcId,language:$locale,variantIds:$ids){items{id title images{GAME_BOX_ART KEY_ART HERO_IMAGE TV_BANNER} gfn{playabilityState} variants{id appStore gfn{status library{status playStatus}}}}} userAccount { storesData { store } }})";
 #undef OPENNOW_APP_FIELDS
 void pickArtwork(char* out,std::size_t capacity,const cJSON* images,std::initializer_list<const char*> keys) {
     out[0]=0;
     for(const char* key:keys)if(artworkUrl(str(images,key))&&put(out,capacity,str(images,key)))return;
 }
 bool safeId(const char* s) {if(!*s)return false;for(;*s;++s)if(!((*s>='a'&&*s<='z')||(*s>='A'&&*s<='Z')||(*s>='0'&&*s<='9')||*s=='-'||*s=='_'))return false;return true;}
+void normalizedStore(const char* source,char (&out)[48]) noexcept {
+    std::size_t n=0;
+    for(const unsigned char* p=reinterpret_cast<const unsigned char*>(source);*p&&n+1<sizeof(out);++p) {
+        char c=static_cast<char>(*p);if(c==' '||c=='-')c='_';
+        if(c>='a'&&c<='z')c=static_cast<char>(c-'a'+'A');
+        out[n++]=c;
+    }
+    out[n]=0;
+    if(!std::strcmp(out,"UBISOFT")||!std::strcmp(out,"UBISOFT_CONNECT"))copy(out,"UPLAY");
+    else if(!std::strcmp(out,"BATTLE_NET")||!std::strcmp(out,"BLIZZARD"))copy(out,"BATTLENET");
+    else if(!std::strcmp(out,"EPIC_GAMES")||!std::strcmp(out,"EPIC_GAMES_STORE"))copy(out,"EPIC");
+}
+bool parseLinkedStores(const cJSON* root,char (&stores)[32][48],unsigned& count) noexcept {
+    count=0;const auto* account=obj(obj(root,"data"),"userAccount");const auto* entries=obj(account,"storesData");
+    if(!cJSON_IsArray(entries)||cJSON_GetArraySize(entries)>128)return false;
+    const cJSON* entry;cJSON_ArrayForEach(entry,entries) {
+        const char* name=str(entry,"store");if(!*name)return false;
+        char normalized[48]{};normalizedStore(name,normalized);if(!*normalized)return false;
+        bool duplicate=false;for(unsigned i=0;i<count;++i)duplicate|=!std::strcmp(stores[i],normalized);
+        if(duplicate)continue;
+        if(count==32)return false;
+        copy(stores[count++],normalized);
+    }
+    return true;
+}
+bool linkedStore(const char* store,const char (&stores)[32][48],unsigned count) noexcept {
+    char normalized[48]{};normalizedStore(store,normalized);
+    for(unsigned i=0;i<count;++i)if(*normalized&&!std::strcmp(normalized,stores[i]))return true;
+    return false;
+}
 bool connectionAddress(const cJSON* connection,char* host,std::size_t capacity,int& port,const char* fallback="") {
     const auto* ip=obj(connection,"ip");if(cJSON_IsArray(ip))ip=cJSON_GetArrayItem(ip,0);
     if(!put(host,capacity,cJSON_IsString(ip)?ip->valuestring:fallback))return false;
@@ -322,12 +352,16 @@ void Cloud::clearSession() noexcept {
 void Cloud::reset() noexcept {
     clearSession();remote_={};remoteCount_=0;conflictUntil_=currentNow_=0;recoveryBlocked_=false;
     secureErase(remoteIds_,sizeof(remoteIds_));
+    secureErase(linkedStores_,sizeof(linkedStores_));linkedStoreCount_=0;linkedStoresKnown_=false;
     const unsigned revision=view_.revision,libraryRevision=library_.revision;
     view_={};library_={};view_.revision=revision;library_.revision=libraryRevision;
     base_[0]=allocationBase_[0]=vpc_[0]=search_[0]=0;
     network_.endpoint[0]=network_.server[0]=network_.error[0]=0;
     for(auto& cursor:browseCursors_)cursor[0]=0;
     for(auto& cursor:libraryCursors_)cursor[0]=0;
+}
+bool Cloud::accountLinked(const Game& game) const noexcept {
+    return linkedStoresKnown_?linkedStore(game.store,linkedStores_,linkedStoreCount_):game.owned;
 }
 bool Cloud::selectRegion(const char* name) noexcept {
     if(!validRegionName(name)||*session_.id||view_.state==CloudState::starting||view_.state==CloudState::queued||view_.state==CloudState::ready)return false;
@@ -467,6 +501,12 @@ bool Cloud::fetchPage(CatalogSource source,unsigned page,const char* jwt,const c
         char msg[128];std::snprintf(msg,sizeof(msg),"%s request failed (HTTP %ld)",library?"Library":"Catalog",r.status);
         return failTarget(msg);
     }
+    {
+        Json accountData(r);char stores[32][48]{};unsigned count=0;
+        if(parseLinkedStores(accountData.p,stores,count)) {
+            std::memcpy(linkedStores_,stores,sizeof(stores));linkedStoreCount_=count;linkedStoresKnown_=true;
+        }
+    }
     target.revision=revision+1;target.page=page;target.current=current;
     target.queuePosition=queuePosition;target.setupStep=setupStep;
     for(unsigned i=page+1;i<catalogMaxPages;++i)cursors[i][0]=0;
@@ -514,6 +554,10 @@ void Cloud::launchId(const char* appId,const char* store,const char* jwt,const c
     {
         Json result(r);const auto* items=obj(obj(obj(result.p,"data"),"apps"),"items");
         if(r.status!=200||cJSON_GetArraySize(obj(result.p,"errors"))||!cJSON_IsArray(items)||cJSON_GetArraySize(items)>60){failLaunch("Unable to look up forwarded game");return;}
+        char stores[32][48]{};unsigned linkedCount=0;
+        if(parseLinkedStores(result.p,stores,linkedCount)) {
+            std::memcpy(linkedStores_,stores,sizeof(stores));linkedStoreCount_=linkedCount;linkedStoresKnown_=true;
+        }
         const cJSON* app;cJSON_ArrayForEach(app,items) {
             const auto* variants=obj(app,"variants");
             if(!cJSON_IsArray(variants)||cJSON_GetArraySize(variants)>128){failLaunch("Invalid forwarded game catalog response");return;}
@@ -578,7 +622,7 @@ void Cloud::start(const Game& game,const char* jwt,const char* device,std::uint6
     cJSON_AddStringToObject(req,"clientIdentification","GFN-PC");cJSON_AddStringToObject(req,"deviceHashId",device);cJSON_AddStringToObject(req,"clientVersion","30.0");cJSON_AddStringToObject(req,"clientPlatformName","browser");cJSON_AddStringToObject(req,"sdkVersion","1.0");
     cJSON_AddItemToArray(cJSON_AddArrayToObject(req,"availableSupportedControllers"),cJSON_CreateNumber(2));
     cJSON_AddNumberToObject(req,"preferredController",2);cJSON_AddBoolToObject(req,"useOps",true);
-    cJSON_AddBoolToObject(req,"accountLinked",game.owned);cJSON_AddBoolToObject(req,"secureRTSPSupported",false);
+    cJSON_AddBoolToObject(req,"accountLinked",accountLinked(game));cJSON_AddBoolToObject(req,"secureRTSPSupported",false);
     cJSON_AddBoolToObject(req,"enablePersistingInGameSettings",settings.persist_game_settings&&game.supportsPersistence);
     cJSON_AddNumberToObject(req,"streamerVersion",1);cJSON_AddNumberToObject(req,"audioMode",2);cJSON_AddNumberToObject(req,"sdrHdrMode",settings.hdr()?1:0);cJSON_AddNumberToObject(req,"surroundAudioInfo",0);cJSON_AddNumberToObject(req,"remoteControllersBitmap",1);cJSON_AddNumberToObject(req,"enhancedStreamMode",1);cJSON_AddNumberToObject(req,"appLaunchMode",2);cJSON_AddNumberToObject(req,"clientTimezoneOffset",0);
     auto* features=cJSON_AddObjectToObject(req,"requestedStreamingFeatures");

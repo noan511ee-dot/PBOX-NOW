@@ -85,6 +85,7 @@ private:
     void answerAds(const cJSON*) noexcept;
     void clearSession() noexcept;
     bool controlEndpoint(const cJSON*,char*,std::size_t) noexcept;
+    bool accountLinked(const Game&) const noexcept;
     Request request_;void* context_;
     void* discovery_[maxDiscoveryWorkers]{};unsigned discoveryCount_=0;
     char lastNote_[384]{};
@@ -99,6 +100,7 @@ private:
     char controlBase_[512]{};
     RemoteSeat remote_{};
     char remoteIds_[32][128]{};
+    char linkedStores_[32][48]{};unsigned linkedStoreCount_=0;bool linkedStoresKnown_=false;
     unsigned remoteCount_=0,pollFailures_=0,resumePolls_=0;
     unsigned audioCapacity_=2;
     bool recoveryBlocked_=false,resumePending_=false;

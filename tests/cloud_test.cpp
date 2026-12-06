@@ -75,6 +75,22 @@ static void requestParityTests() {
   assert(mock.catalogBody.find("GfnSubscriptionFeatureValue")!=std::string::npos);
   for(bool enabled:{false,true}){StreamSettings settings;settings.persist_game_settings=enabled;client.launch("fixture-jwt","fixture-device",1,settings);auto* body=cJSON_Parse(mock.body.c_str());const auto* data=cJSON_GetObjectItemCaseSensitive(body,"sessionRequestData");assert(cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(data,"accountLinked")));assert(cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(data,"enablePersistingInGameSettings"))==(enabled&&supported));cJSON_Delete(body);assert(client.stop("fixture-jwt","fixture-device"));}
  }
+ {
+  Mock linked;
+  linked.catalog=R"({"data":{"apps":{"pageInfo":{"hasNextPage":false,"endCursor":""},"items":[{"title":"Linked fixture","variants":[{"id":"42","appStore":"EPIC","gfn":{"library":{"status":"NOT_OWNED"}}}]}]},"userAccount":{"storesData":[{"store":"EPIC_GAMES"}]}}})";
+  Cloud account(request,&linked);account.load("fixture-jwt","fixture-device");
+  assert(linked.catalogBody.find("userAccount { storesData { store }")!=std::string::npos);
+  account.launch("fixture-jwt","fixture-device",1);
+  auto* linkedBody=cJSON_Parse(linked.body.c_str());
+  assert(cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(cJSON_GetObjectItemCaseSensitive(linkedBody,"sessionRequestData"),"accountLinked")));
+  cJSON_Delete(linkedBody);assert(account.stop("fixture-jwt","fixture-device"));
+
+  linked.catalog=R"({"data":{"apps":{"pageInfo":{"hasNextPage":false,"endCursor":""},"items":[{"title":"Different fixture","variants":[{"id":"43","appStore":"STEAM","gfn":{"library":{"status":"MANUAL"}}}]}]},"userAccount":{"storesData":[{"store":"EPIC"}]}}})";
+  account.load("fixture-jwt","fixture-device");account.launch("fixture-jwt","fixture-device",2);
+  auto* differentBody=cJSON_Parse(linked.body.c_str());
+  assert(cJSON_IsFalse(cJSON_GetObjectItemCaseSensitive(cJSON_GetObjectItemCaseSensitive(differentBody,"sessionRequestData"),"accountLinked")));
+  cJSON_Delete(differentBody);assert(account.stop("fixture-jwt","fixture-device"));
+ }
  for(const char* id:{"0","2147483648","99999999999999999999999999999999999999999","-42","2147483647"}) {
   const auto catalog=std::string(R"({"data":{"apps":{"pageInfo":{"hasNextPage":false,"endCursor":""},"items":[{"title":"ID fixture","variants":[{"id":")")+id+R"(","appStore":"STEAM"}]}]}}})";
   mock.catalog=catalog.c_str();client.load("fixture-jwt","fixture-device");const auto posts=mock.posts,nettests=mock.nettests;client.launch("fixture-jwt","fixture-device",1);

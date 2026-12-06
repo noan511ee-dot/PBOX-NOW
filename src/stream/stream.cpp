@@ -47,7 +47,7 @@ constexpr ModifierKey modifierKeys[]={{modifierShift,0xa0,0x2a},{modifierCtrl,0x
 bool Stream::start(const Session& s,const char* device) {
  if(validateSettings(s.settings)!=SettingsError::none){stop();fail("Invalid stream settings");return false;}
  if((s.audioChannels!=2&&s.audioChannels!=6&&s.audioChannels!=8)||audio::requestedChannels(s.settings.audio_mode,s.audioChannels)!=s.audioChannels){stop();fail("Invalid audio channel request");return false;}
- stop();opennow_media_note("START " OPENNOW_VERSION);entropyFailed=false;session_=s;settings_=s.settings;name_=std::string("opennow-")+device;peerId_=ack_=0;remoteId_=1;answerSent_=inputReady_=false;nextHeartbeat_=started_=lastInput_=0;statusAt_=0;statusBytes_=0;keyHeld_=false;mouseHeld_=0;rawHeldCount_=0;keyUpAt_=nextKeyAt_=0;keyframeRequested_=0;candidates_.clear();lastVideoLoss_=0;
+ stop();opennow_media_note("START " OPENNOW_VERSION);entropyFailed=false;session_=s;settings_=s.settings;name_=std::string("opennow-")+device;peerId_=ack_=0;remoteId_=1;answerSent_=inputReady_=false;nextHeartbeat_=started_=lastInput_=0;disconnectedSince_=0;connectionDisconnected_=disconnectedSinceSet_=false;statusAt_=0;statusBytes_=0;keyHeld_=false;mouseHeld_=0;rawHeldCount_=0;keyUpAt_=nextKeyAt_=0;keyframeRequested_=0;candidates_.clear();lastVideoLoss_=0;
  qos_={};nextQos_=0;protocol_=2;channelRequests_=0;nextChannelAttempt_=0;handshakeReceived_=false;handshakeAt_=0;
  decodedFrames_=presentedFrames_=0;lastDecodedAt_=recoveryRequestedAt_=0;videoSeen_=false;sessionTimer_={};serverTermination_={};rumble_.reset();
  capture_.arm(OPENNOW_STORAGE_ROOT,settings_.codec()==VideoCodec::hevc,sceKernelGetProcessTime());
@@ -94,7 +94,7 @@ void Stream::release() {
  if(ws_){ws_->disconnect();delete ws_;ws_=nullptr;}
  if(runtimeReady_){peer_deinit();runtimeReady_=false;}
  media_.stop();secureErase(&session_,sizeof(session_));session_={};inputReady_=false;answerSent_=false;candidates_.clear();remoteCandidates_.clear();candidateMid_.clear();candidateMLine_=0;previousInput_={};
- handshakeReceived_=false;handshakeAt_=0;channelRequests_=0;rumble_.reset();sessionTimer_.active=false;inputSeen_=false;
+ handshakeReceived_=false;handshakeAt_=0;channelRequests_=0;rumble_.reset();sessionTimer_.active=false;inputSeen_=false;disconnectedSince_=0;connectionDisconnected_=disconnectedSinceSet_=false;
  heldModifiers_=0;keyHeld_=false;pendingInputValid_=releasingInputs_=releasingKey_=cursorWanted_=false;pendingInput_={};nextCursorCapture_=0;
 }
 void Stream::send(cJSON* root){char* value=cJSON_PrintUnformatted(root);if(value&&ws_)ws_->send_message(value);cJSON_free(value);}
@@ -177,7 +177,18 @@ void Stream::message(const std::string& message) {
  }}cJSON_Delete(root);
 }
 void Stream::ice(char* s,void* ctx){auto& self=*static_cast<Stream*>(ctx);if(!self.pc_||self.failed_)return;std::string lines=s?s:"";std::size_t pos=0;while(pos<lines.size()){auto end=lines.find('\n',pos);if(end==std::string::npos)end=lines.size();auto line=lines.substr(pos,end-pos);if(line.size()&&line.back()=='\r')line.pop_back();if(line.rfind("a=candidate:",0)==0){if(self.candidates_.size()==16||line.size()>4096){self.fail("Local ICE candidate exceeds limits");return;}self.candidates_.push_back(line.substr(2));}pos=end+1;}}
-void Stream::state(PeerConnectionState s,void* ctx){auto& self=*static_cast<Stream*>(ctx);if(self.failed_||!self.pc_)return;const auto status=std::string("WebRTC: ")+peer_connection_state_to_string(s);if(s==PEER_CONNECTION_FAILED||s==PEER_CONNECTION_CLOSED||s==PEER_CONNECTION_DISCONNECTED)self.fail(status.c_str());else std::snprintf(self.status_,sizeof(self.status_),"%s",status.c_str());}
+void Stream::state(PeerConnectionState s,void* ctx){
+ auto& self=*static_cast<Stream*>(ctx);if(self.failed_||!self.pc_)return;
+ const auto status=std::string("WebRTC: ")+peer_connection_state_to_string(s);
+ if(s==PEER_CONNECTION_FAILED||s==PEER_CONNECTION_CLOSED){self.fail(status.c_str());return;}
+ if(s==PEER_CONNECTION_DISCONNECTED){
+  if(!self.connectionDisconnected_){self.disconnectedSinceSet_=false;self.disconnectedSince_=0;}
+  self.connectionDisconnected_=true;
+  std::snprintf(self.status_,sizeof(self.status_),"WebRTC disconnected; waiting for recovery");return;
+ }
+ if(s==PEER_CONNECTION_CONNECTED||s==PEER_CONNECTION_COMPLETED){self.connectionDisconnected_=false;self.disconnectedSinceSet_=false;self.disconnectedSince_=0;}
+ std::snprintf(self.status_,sizeof(self.status_),"%s",status.c_str());
+}
 void Stream::recoverVideoLoss(){
  PeerVideoRtpStats stats{};peer_connection_get_video_rtp_stats(pc_,&stats);
  if(stats.access_units_dropped!=lastVideoLoss_){lastVideoLoss_=stats.access_units_dropped;media_.requireKeyframe();}
@@ -221,7 +232,8 @@ void Stream::data(const char* data,std::size_t size,std::uint16_t sid){
  protocol_=version;handshakeReceived_=true;handshakeAt_=sceKernelGetProcessTime();updateInputReady();
 }
 void Stream::checkVideoProgress(std::uint64_t now){
- const auto decoded=media_.frames.load(),presented=media_.presented.load();
+ if(connectionDisconnected_)return;
+	const auto decoded=media_.frames.load(),presented=media_.presented.load();
  if(decoded!=decodedFrames_||presented!=presentedFrames_){decodedFrames_=decoded;presentedFrames_=presented;lastDecodedAt_=now;videoSeen_=true;recoveryRequestedAt_=0;}
  if(!videoSeen_||now-lastDecodedAt_<8000000)return;
  if(!recoveryRequestedAt_){media_.requireKeyframe();peer_connection_request_video_keyframe(pc_);keyframeRequested_=now;recoveryRequestedAt_=now;}
@@ -233,6 +245,7 @@ void Stream::tick(std::uint64_t now){if(!active())return;if(entropyFailed)fail("
  sendCandidates();
 for(unsigned i=0;i<64;++i)if(!peer_connection_loop(pc_)||failed_)break;
  if(failed_){release();return;}
+ if(connectionDisconnected_){if(!disconnectedSinceSet_){disconnectedSince_=now;disconnectedSinceSet_=true;}else if(now>=disconnectedSince_&&now-disconnectedSince_>=5000000){fail("WebRTC remained disconnected beyond recovery window");release();return;}}
  if(now>=nextChannelAttempt_&&peer_connection_get_state(pc_)==PEER_CONNECTION_COMPLETED){openChannels();nextChannelAttempt_=now+1000000;}
  updateInputReady();
  if(failed_){release();return;}
