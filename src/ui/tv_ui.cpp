@@ -1393,7 +1393,7 @@ void languagePane(Canvas& c, const Model& m) {
     const float y=rowsTop; const float rx=rowsX+rowsW-22;
     rowFrame(c,m,rowsX,y,rowsW,96,m.settingsContent&&m.settingsRow==0);
     rowText(c,rowsX,y,96,tr(m,"Language"),m.arabic?"العربية":"English",muted,false,face,620);
-    const Option options[]={{"English",!m.arabic,false},{"العربية",m.arabic,false}};
+        const Option options[]={{"English",!m.arabic,false},{m.arabic?"العربية":"Arabic",m.arabic,false}};
     segments(c,m,18,rx,y+48,options,2);
     rowFrame(c,m,rowsX,y+100,rowsW,84,false);
     rowText(c,rowsX,y+100,84,m.arabic?"تغيير فوري":"Changes apply immediately",m.arabic?"يتم حفظ اللغة تلقائيًا في /data/pbox-now/":"The choice is saved automatically in /data/pbox-now/",muted);
