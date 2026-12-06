@@ -177,6 +177,7 @@ bool WebSocketClient::connect() {
                     rx_buffer_.insert(rx_buffer_.end(), response.begin() + body_start, response.end());
                 }
                 connected_ = true;
+                last_ping_ = std::chrono::steady_clock::now();
                 return true;
             } else {
                 break;
@@ -438,6 +439,18 @@ void WebSocketClient::poll() {
 
     if (!drain_outgoing() || !connected_ || frames_processed >= kMaximumFramesPerPoll)
         return;
+
+    // Keep otherwise-idle signaling transports alive during game login screens.
+    // RFC 6455 Ping/Pong is independent of NVIDIA's application-level hb messages.
+    const auto now = std::chrono::steady_clock::now();
+    if (now - last_ping_ >= std::chrono::seconds(20)) {
+        if (!send_frame(0x89, nullptr, 0)) {
+            last_error_ = "Could not queue signaling keep-alive Ping";
+            close_transport();
+            return;
+        }
+        last_ping_ = now;
+    }
 
     uint8_t temp[4096];
     size_t read_this_poll = 0;

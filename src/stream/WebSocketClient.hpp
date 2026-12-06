@@ -4,6 +4,7 @@
 #include <vector>
 #include <functional>
 #include <cstdint>
+#include <chrono>
 #include <curl/curl.h>
 #include "websocket_write_queue.hpp"
 
@@ -31,6 +32,7 @@ private:
     MessageCallback on_message_;
     bool connected_ = false;
     bool closing_ = false;
+    std::chrono::steady_clock::time_point last_ping_{};
     std::string last_error_;
     std::string pending_receive_error_;
     std::vector<uint8_t> rx_buffer_;

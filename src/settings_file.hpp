@@ -46,7 +46,7 @@ inline Status load(const char* path,Saved& out) noexcept {
     }
     if(accountFile::close(fd)!=0&&!error)error=errno;
     if(error){errno=error;return Status::unreadable;}
-    if((offset!=16&&offset!=48&&offset!=52&&offset!=72&&offset!=200)||std::memcmp(record.data(),"ONST",4)!=0||
+    if((offset!=16&&offset!=48&&offset!=52&&offset!=72&&offset!=200&&offset!=208)||std::memcmp(record.data(),"ONST",4)!=0||
        read32(record.data()+offset-4)!=checksum(record.data(),offset-4))
         return Status::corrupt;
     const auto version=read32(record.data()+4);

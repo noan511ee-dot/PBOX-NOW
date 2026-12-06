@@ -183,6 +183,9 @@ bool scenarios(ps5::demo::Canvas& canvas) noexcept {
     assert(current()==Screen::catalogEmpty);
     press(PS5_PAD_BUTTON_CROSS);
     assert(section==Section::browse&&current()==Screen::grid&&command.load()==0);
+    press(PS5_PAD_BUTTON_CIRCLE);
+    assert(section==Section::library&&command.load()==0&&!http.cancelled);
+    section=Section::browse;testButtons=0;draw(canvas);
     // The Recent tab (PS4 v00.13) sits between Library and Store.
     press(PS5_PAD_BUTTON_L1);
     assert(section==Section::recent);
@@ -627,7 +630,7 @@ bool scenarios(ps5::demo::Canvas& canvas) noexcept {
     publishedSession=true;publishedCloud.state=CloudState::queued;publishedCloud.queuePosition=4;
     press(PS5_PAD_BUTTON_CROSS);press(PS5_PAD_BUTTON_LEFT);press(PS5_PAD_BUTTON_R1);
     assert(command.load()==0&&!detailOpen&&section==Section::library);
-    press(PS5_PAD_BUTTON_OPTIONS|PS5_PAD_BUTTON_TOUCH_PAD);
+    press(PS5_PAD_BUTTON_CIRCLE);
     assert(take()==2&&http.cancelled);
     http.cancelled=false;
     publishedCloud.state=CloudState::ready;
@@ -640,7 +643,9 @@ bool scenarios(ps5::demo::Canvas& canvas) noexcept {
     assert(take()==2&&http.cancelled);
     http.cancelled=false;
     press(PS5_PAD_BUTTON_CIRCLE);
-    assert(take()==10&&http.cancelled);
+    assert(take()==0&&!http.cancelled);
+    press(PS5_PAD_BUTTON_CROSS);
+    assert(take()==22&&!http.cancelled);
     http.cancelled=false;publishedSession=false;
 
     publishedCloud.launchError=true;

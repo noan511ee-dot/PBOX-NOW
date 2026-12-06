@@ -86,13 +86,22 @@ Bytes version4(const settingsFile::Saved& saved) {
     return bytes;
 }
 
-Bytes current(const settingsFile::Saved& saved) {
+Bytes version5(const settingsFile::Saved& saved) {
     auto bytes=version4(saved);
     bytes.resize(68);
     bytes.resize(68+regionNameSize);
     set32(bytes,4,5);
     std::memcpy(bytes.data()+68,saved.region,std::strlen(saved.region));
     append32(bytes,0);sign(bytes);
+    return bytes;
+}
+
+Bytes current(const settingsFile::Saved& saved) {
+    auto bytes=version5(saved);
+    bytes.resize(68+regionNameSize);
+    set32(bytes,4,6);
+    append32(bytes,static_cast<std::uint32_t>(saved.language));
+    append32(bytes,0);append32(bytes,0);sign(bytes);
     return bytes;
 }
 
@@ -114,8 +123,9 @@ void assertRoundtrip(const std::string& path,const settingsFile::Saved& expected
     assert(settingsFile::load(path.c_str(),saved)==settingsFile::Status::loaded);
     assert(saved.hasSettings==expected.hasSettings&&saved.settings==expected.settings&&saved.artworkCache==expected.artworkCache);
     assert(!std::strcmp(saved.region,expected.region));
+    assert(saved.language==expected.language);
     struct stat info{};
-    assert(::stat(path.c_str(),&info)==0&&(info.st_mode&0777)==0600&&info.st_size==200);
+    assert(::stat(path.c_str(),&info)==0&&(info.st_mode&0777)==0600&&info.st_size==208);
     assert(::lstat((path+".tmp").c_str(),&info)==-1&&errno==ENOENT);
 }
 }
@@ -202,7 +212,10 @@ int main() {
     const auto v2=version2(custom);
     const auto v3=version3(custom);
     const auto v4=version4(custom);
-    const auto v5=current(custom);
+    const auto v5=version5(custom);
+    const auto v6=current(custom);
+    auto arabic=custom;arabic.language=settingsFile::Language::arabic;
+    assertRoundtrip(path,arabic);
     for(const auto& bytes:{v2,v3,v4}) {
         writeRaw(path,bytes);
         assert(settingsFile::load(path.c_str(),saved)==settingsFile::Status::loaded);
@@ -223,7 +236,7 @@ int main() {
                     {48,0xffffffffU},{52,0xffffffffU},{56,0xffffffffU},{60,0xffffffffU},{64,0xffffffffU}}) {
         auto bytes=v4;set32(bytes,field.first,field.second);sign(bytes);assertCorrupt(path,bytes);
     }
-    for(const auto& valid:{v1,v2,v3,v4,v5}) {
+    for(const auto& valid:{v1,v2,v3,v4,v5,v6}) {
         for(std::size_t size=0;size<valid.size();++size)
             assertCorrupt(path,Bytes(valid.begin(),valid.begin()+size));
         auto bytes=valid;
@@ -240,7 +253,7 @@ int main() {
         bytes[0]='X';
         sign(bytes);
         assertCorrupt(path,bytes);
-        for(auto version:{0U,6U,0xffffffffU}) {
+        for(auto version:{0U,7U,0xffffffffU}) {
             bytes=valid;
             set32(bytes,4,version);
             sign(bytes);

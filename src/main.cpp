@@ -484,6 +484,7 @@ void* worker(void*) {
     publish(restoring);
     login.restore(id,sceKernelGetProcessTime()/1000000);
     bool catalogLoaded=false,streamAttempted=false,skipCatalogRecovery=false;
+    bool signalingRecoveryAttempted=false;
     std::uint64_t streamGeneration=0;
     opennow::sessionFile::Saved retainedProfile;
     bool resumeAllowed=true,profileSaveFailed=false;
@@ -563,6 +564,18 @@ void* worker(void*) {
                 cloud.reset();catalogLoaded=false;streamFailure[0]=0;
             }
             refreshHttp.cancelled.store(false);
+        }
+#ifdef OPENNOW_PS4
+        if(action==22&&*cloud.session().id&&!unplayable) {
+#else
+        if(action==22&&*cloud.session().id) {
+#endif
+            forwardPending=false;forwardLaunchMode.store(false);
+#ifndef OPENNOW_HOST_PREVIEW
+            stream.stop();
+#endif
+            streamFailure[0]=0;streamAttempted=false;signalingRecoveryAttempted=true;
+            recoverSession(sceKernelGetProcessTime()/1000000,false);
         }
         if (action==2) {
             forwardPending=false;forwardLaunchMode.store(false);
@@ -662,6 +675,7 @@ void* worker(void*) {
             if(action==21&&idle)cloud.refreshRegions(login.cloudToken(),id);
             if(action==5&&chosen&&idle&&!cloud.recoveryRequired()&&request.index>=0) {
                 streamFailure[0]=0;rejected[0]=0;
+                    signalingRecoveryAttempted=false;
                     resumeAllowed=true;profileSaveFailed=false;
                     launchSettings=*chosen;
 #ifdef OPENNOW_PS4
@@ -740,6 +754,12 @@ void* worker(void*) {
             if(termination.present&&termination.resumable==false) {
                 resumeAllowed=false;retainProfile();
                 if(cloud.stop(login.cloudToken(),id)){opennow::sessionFile::remove(OPENNOW_SESSION_PATH);retainedProfile={};}
+            } else if(!signalingRecoveryAttempted&&*cloud.session().id&&
+                      std::strncmp(streamFailure,"Signaling:",10)==0) {
+                // Reuse Cloud::recover's existing RESUME contract; never DELETE a
+                // still-running session just because the signaling transport closed.
+                signalingRecoveryAttempted=true;streamAttempted=false;
+                recoverSession(now/1000000,false);
             }
         }
 #endif
@@ -1234,19 +1254,17 @@ bool draw(ps5::demo::Canvas& c) noexcept {
         detailOpen=false;pressed&=~PS5_PAD_BUTTON_CIRCLE;
     } else if(screen==Screen::settings&&settingsContent&&(pressed&PS5_PAD_BUTTON_CIRCLE)) {
         settingsContent=false;pressed&=~PS5_PAD_BUTTON_CIRCLE;
+    } else if(screen==Screen::streamEnded&&(pressed&PS5_PAD_BUTTON_CIRCLE)) {
+        submit(19,{});pressed=0;
     } else if(screen==Screen::launchFailed&&(pressed&PS5_PAD_BUTTON_CIRCLE)) {
         submit(19,{});pressed&=~PS5_PAD_BUTTON_CIRCLE;
-    } else if(screen==Screen::signIn&&v.canSignOut&&(pressed&PS5_PAD_BUTTON_CIRCLE)) {
-        if(activeHttp)activeHttp->cancelled.store(true);
-        submit(11,{});pressed=0;
+    } else if(topLevel&&section!=Section::library&&(pressed&PS5_PAD_BUTTON_CIRCLE)) {
+        section=Section::library;pressed=0;
     } else if(topLevel&&screen!=Screen::settings&&(pressed&PS5_PAD_BUTTON_TRIANGLE)) {
         searchInput.open=true;section=Section::browse;pressed=0;
     }
-    if(!streaming&&(pressed&PS5_PAD_BUTTON_CIRCLE)&&activeHttp) {
-        activeHttp->cancelled.store(true);submit(10,{});pressed=0;
-#ifdef OPENNOW_PS4
-        if(!workerStarted)ps5::demo::requestStop();   // no worker to take command 10
-#endif
+    if(sessionOwned&&!streaming&&screen==Screen::cleanupFailed&&(pressed&PS5_PAD_BUTTON_CROSS)) {
+        submit(22,{});pressed=0;
     } else if (v.state==State::authenticated&&(streaming||sessionOwned||cv.state==CloudState::starting||cv.state==CloudState::queued||
         cv.state==CloudState::ready||cv.state==CloudState::failed)&&(endCombo
 #ifdef OPENNOW_PS4

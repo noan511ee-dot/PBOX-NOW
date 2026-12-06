@@ -652,7 +652,7 @@ void centeredMessage(Canvas& c, float cx, float cy, float width, const Message& 
     const bool buttons=msg.primary.text||msg.secondary.text;
     const float h=42+(lines?14+lines*26.0f:0)+(buttons?28+72:0);
     float y=cy-h/2;
-    labelCenter(c,Face::black,30,cx,y+21,msg.title,face);
+    fitted(c,Face::black,30,cx-width/2,y+21,msg.title,width,face);
     y+=42;
     if(lines) {
         y+=14;
@@ -771,7 +771,7 @@ void collectionHeading(Canvas& c, const Model& m, const CloudView& v) {
     keycap(c,1874-capW-14-allW-14,y,"L1");
 }
 
-const Hint closeAppHint{Glyph::circle,"Close app"};
+const Hint closeAppHint{Glyph::circle,"Back"};
 void catalogChrome(Canvas& c, const Model& m, const char* title, const CloudView& v, bool hasGames, const Message& msg) {
     const Hint left[]={{Glyph::triangle,"Search"},closeAppHint};
     Hint right[2]{};
@@ -1999,8 +1999,13 @@ void progress(Canvas& c, const Model& m) {
         labelCenter(c,Face::black,size,cx,cy-7,number,tone,-0.03f);
         labelCenter(c,Face::bold,19,cx,cy+118,"Updates when GeForce NOW reports it",muted);
     }
-    const Hint end{Glyph::options,m.streaming?"End session":queue?"Leave queue":"Cancel session",Glyph::touchpad,"Hold"};
-    hintRow(c,&end,1,1800-hintRowWidth(&end,1));
+    if(queue&&!m.streaming) {
+        const Hint leave{Glyph::circle,"Leave queue"};
+        hintRow(c,&leave,1,1800-hintRowWidth(&leave,1));
+    } else {
+        const Hint end{Glyph::options,m.streaming?"End session":"Cancel session",Glyph::touchpad,"Hold"};
+        hintRow(c,&end,1,1800-hintRowWidth(&end,1));
+    }
     if(m.streaming) {
         const Hint left[]={{Glyph::touchpad,"Mouse"},{Glyph::options,"Keyboard",Glyph::triangle},{Glyph::options,"Back",Glyph::square}};
         hintRow(c,left,3,120);
@@ -2028,7 +2033,7 @@ void failure(Canvas& c, const Model& m) {
     const char* text=s==Screen::streamEnded?PBOX_APP_NAME " stopped the cloud session, so nothing keeps running on your account. You can try again right away.":
         unplayable?cv.message:s==Screen::cleanupFailed?"It may still be running on your account. End it before starting another game.":
         "The cloud session could not be started or confirmed. You can try again or go back.";
-    const unsigned lines=drawWrapped(c,Face::black,72,120,250,80,head,1200,2,face);
+    const unsigned lines=drawWrapped(c,Face::black,72,120,250,80,head,1040,2,face);
     float y=250+lines*80.0f+16;
     y+=drawWrapped(c,Face::semibold,22,120,y,33,text,900,unplayable?3:2,muted)*33.0f+32;
     char second[256]{};
@@ -2044,13 +2049,11 @@ void failure(Canvas& c, const Model& m) {
     fitted(c,Face::mono,17,148,y+36,unplayable?profile:*cv.message?cv.message:"No details reported",930,face);
     if(*second)fitted(c,Face::semibold,16,148,y+70,second,930,muted);
     y+=ch+40;
-    if(s==Screen::cleanupFailed) {
-        // Dark label: the button itself is white.
-        const Hint end{Glyph::options,"End session",Glyph::touchpad,"Hold",faceText};
-        const float w=hintWidth(end)+48;
-        c.roundRect(120,y,w,72,26,face);
+    if(s==Screen::cleanupFailed&&!unplayable) {
+        const Button resume{Glyph::cross,"Resume session",true};
+        const float w=buttonWidth(resume);
+        actionButton(c,resume,120,y);
         focusRing(c,m,0,120,y,w,72,26);
-        drawHint(c,end,144,y+36,hintSize,hintLabel);
     } else {
         const float pw=buttonWidth({Glyph::cross,"Try again",true});
         actionButton(c,{Glyph::cross,"Try again",true},120,y);
@@ -2058,8 +2061,10 @@ void failure(Canvas& c, const Model& m) {
         actionButton(c,s==Screen::streamEnded?Button{Glyph::square,"Back to games"}:Button{Glyph::circle,"Back"},120+pw+14,y);
     }
     // Closing the app stops the session it holds (main.cpp, command 10): say so where keeping it matters.
-    const Hint left[]={s==Screen::launchFailed?Hint{Glyph::circle,"Back"}:unplayable?Hint{Glyph::circle,"Close app & end session"}:closeAppHint};
-    hintRow(c,left,1,120);
+    if(s!=Screen::cleanupFailed) {
+        const Hint left[]={s==Screen::launchFailed?Hint{Glyph::circle,"Back"}:closeAppHint};
+        hintRow(c,left,1,120);
+    }
     if(s==Screen::cleanupFailed) {
         const Hint end{Glyph::options,"End session",Glyph::touchpad,"Hold"};
         hintRow(c,&end,1,1800-hintRowWidth(&end,1));
