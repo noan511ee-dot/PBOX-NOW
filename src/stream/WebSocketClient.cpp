@@ -182,7 +182,8 @@ bool WebSocketClient::connect() {
                 break;
             }
         } else if (res == CURLE_AGAIN) {
-            std::this_thread::sleep_for(std::chrono::milliseconds(100));
+            // The 5 s deadline above still bounds this; 100 ms added up to that much latency to signaling.
+            std::this_thread::sleep_for(std::chrono::milliseconds(10));
         } else {
             last_error_ = "Recv error: " + std::string(curl_easy_strerror(res));
             break;
