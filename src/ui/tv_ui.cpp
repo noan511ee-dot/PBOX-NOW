@@ -2005,7 +2005,11 @@ void progress(Canvas& c, const Model& m) {
         const Hint left[]={{Glyph::touchpad,"Mouse"},{Glyph::options,"Keyboard",Glyph::triangle},{Glyph::options,"Back",Glyph::square}};
         hintRow(c,left,3,120);
         fitted(c,Face::mono,15,120,930,cv.message,1200,muted);
-    } else fitted(c,Face::mono,15,120,hintY,cv.message,1200,muted);
+    } else {
+        const Hint back{Glyph::circle,"Back to games"};
+        hintRow(c,&back,1,120);
+        fitted(c,Face::mono,15,120,hintY,cv.message,1200,muted);
+    }
 }
 
 void failure(Canvas& c, const Model& m) {

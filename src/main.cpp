@@ -15,6 +15,7 @@
 #endif
 #include "catalog_search.hpp"
 #include "input/input_queue.hpp"
+#include "input/menu_input_repeat.hpp"
 #ifdef OPENNOW_PS4
 #include "platform/ps4/ps4_hid.hpp"
 #include "audio/menu_audio.hpp"
@@ -918,6 +919,7 @@ bool draw(ps5::demo::Canvas& c) noexcept {
     PS5_PadData data{};
     unsigned pressed=0;
     bool endCombo=false;
+    bool physicalCirclePressed=false;
 #ifdef OPENNOW_PS4
     unsigned heldUnion=0;bool shortcutEdge=false;
     const unsigned shortcut=endShortcut;
@@ -956,6 +958,7 @@ bool draw(ps5::demo::Canvas& c) noexcept {
         }
         pressed=0;endCombo=false;shortcutEdge=false;
     }
+    physicalCirclePressed=(pressed&PS5_PAD_BUTTON_CIRCLE)!=0;
     // Circle-confirm consoles: Cross and Circle trade places in the menus only. `pressed` drives the
     // menus; the game gets data.buttons, the end shortcut and its recording the raw states above.
     if(circleConfirms) {
@@ -967,6 +970,7 @@ bool draw(ps5::demo::Canvas& c) noexcept {
         endCombo=(data.buttons&PS5_PAD_BUTTON_OPTIONS)&&(data.buttons&~lastButtons&PS5_PAD_BUTTON_TOUCH_PAD);
         pressed=data.buttons & ~lastButtons; lastButtons=data.buttons;
     } else {lastButtons=0;data=PS5_PadData{};}
+    physicalCirclePressed=(pressed&PS5_PAD_BUTTON_CIRCLE)!=0;
 #endif
     static opennow::View v;
     static opennow::CloudView cv,lv,rv;
@@ -1044,9 +1048,30 @@ bool draw(ps5::demo::Canvas& c) noexcept {
         network.saving=true;network.saveError=0;network.error[0]=0;
     }
     if(settings.revision!=draftRevision){draft=defaults;draftRevision=settings.revision;adjusted=0;numberEdit={};confirmFixed=false;}
-    const auto caps=streamCaps();
-    opennow::StreamSettings choices[1+static_cast<unsigned>(StreamProfile::count)];
-    const unsigned choiceCount=launchChoices(defaults,choices,1+static_cast<unsigned>(StreamProfile::count));
+    const auto now=sceKernelGetProcessTime();
+    static opennow::MenuInputRepeat menuRepeat;
+#ifdef OPENNOW_PS4
+    if(streaming||imeBusy)menuRepeat.reset();
+    else pressed=menuRepeat.update(pressed,data.buttons,now);
+#else
+    if(streaming)menuRepeat.reset();
+    else pressed=menuRepeat.update(pressed,data.buttons,now);
+#endif
+    constexpr unsigned launchChoiceCapacity=1+static_cast<unsigned>(StreamProfile::count);
+    static opennow::StreamSettings cachedDefaults{};
+    static opennow::StreamSettings cachedChoices[launchChoiceCapacity]{};
+    static opennow::ui::StreamCaps cachedCaps{};
+    static unsigned cachedChoiceCount=0;
+    static bool choicesReady=false;
+    if(!choicesReady||!(cachedDefaults==defaults)) {
+        cachedCaps=streamCaps();
+        cachedChoiceCount=launchChoices(defaults,cachedChoices,launchChoiceCapacity);
+        cachedDefaults=defaults;
+        choicesReady=true;
+    }
+    const auto& caps=cachedCaps;
+    const auto* choices=cachedChoices;
+    const unsigned choiceCount=cachedChoiceCount;
     if(detailChoice>=choiceCount)detailChoice=0;
     detailAction=!streaming&&tileAvailable()?"Add to Home Screen":nullptr;
 #ifdef OPENNOW_PS4
@@ -1112,7 +1137,6 @@ bool draw(ps5::demo::Canvas& c) noexcept {
         gamePad.leftStick={128,128};gamePad.rightStick={128,128};
         gamePad.buttons=backHeld?PS5_PAD_BUTTON_TOUCH_PAD:0;
     }
-    const auto now=sceKernelGetProcessTime();
     static opennow::RumbleOutput rumbleOutput;
     static PS5_PadVibration previousMotors{};
     const auto motors=rumbleOutput.update(rumbleNotice,rumbleSession,
@@ -1153,7 +1177,13 @@ bool draw(ps5::demo::Canvas& c) noexcept {
     pthread_mutex_lock(&viewMutex);publishedPad=gamePad;pthread_mutex_unlock(&viewMutex);
     const auto screenNow=[&]{return opennow::ui::screenFor({v,cv,lv,section,streaming,sessionOwned,streamFailed,searchInput.open,detailOpen,&rv});};
     Screen screen=screenNow();
-    if(forwardLaunchMode.load()&&!streaming&&(pressed&PS5_PAD_BUTTON_CIRCLE)) {
+    if(!streaming&&screen==Screen::launching&&
+       ((pressed&PS5_PAD_BUTTON_CIRCLE)||physicalCirclePressed)) {
+        // Circle leaves the queue/launch page; unlike the general close-app action, this
+        // cancels the pending cloud session and returns to the currently selected games tab.
+        if(activeHttp)activeHttp->cancelled.store(true);
+        submit(2,{});pressed=0;
+    } else if(forwardLaunchMode.load()&&!streaming&&(pressed&PS5_PAD_BUTTON_CIRCLE)) {
         if(activeHttp)activeHttp->cancelled.store(true);
         submit(screen==Screen::signIn&&v.canSignOut?11:18,{});pressed=0;
     }
