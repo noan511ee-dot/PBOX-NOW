@@ -17,6 +17,7 @@
 #include "input/input_queue.hpp"
 #ifdef OPENNOW_PS4
 #include "platform/ps4/ps4_hid.hpp"
+#include "audio/menu_audio.hpp"
 #include <string>
 #endif
 #include "input/stream_keyboard.hpp"
@@ -982,6 +983,9 @@ bool draw(ps5::demo::Canvas& c) noexcept {
     std::snprintf(tileStep,sizeof(tileStep),"%s",tile.step);
     tile.step=tileStep;
     v=published;cv=publishedCloud;lv=publishedLibrary;rv=publishedRecent;streaming=publishedStream;inputReady=publishedInputReady;sessionOwned=publishedSession;
+#ifdef OPENNOW_PS4
+    if(streaming)opennow_menu_audio_pause();else opennow_menu_audio_resume();
+#endif
     streamFailed=publishedStreamFailure;defaults=publishedDefaults;launch=publishedLaunch;settings=publishedSettings;audio=publishedAudio;
     network=publishedNetwork;
     cancelledRegion=supersededRegion;
@@ -1045,6 +1049,11 @@ bool draw(ps5::demo::Canvas& c) noexcept {
     const unsigned choiceCount=launchChoices(defaults,choices,1+static_cast<unsigned>(StreamProfile::count));
     if(detailChoice>=choiceCount)detailChoice=0;
     detailAction=!streaming&&tileAvailable()?"Add to Home Screen":nullptr;
+#ifdef OPENNOW_PS4
+    if(!streaming&&!keyboard.open&&!launcher.active&&
+       (pressed&(PS5_PAD_BUTTON_UP|PS5_PAD_BUTTON_DOWN|PS5_PAD_BUTTON_LEFT|PS5_PAD_BUTTON_RIGHT|PS5_PAD_BUTTON_CROSS|PS5_PAD_BUTTON_CIRCLE)))
+        opennow_menu_audio_navigation();
+#endif
     const bool input=pressed!=0;
     if(artCache)artCache->setPaused(streaming||sessionOwned||cv.state==CloudState::starting||cv.state==CloudState::queued||cv.state==CloudState::ready);
     syncBrowser(Section::library,lv);

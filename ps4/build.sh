@@ -55,12 +55,13 @@ ps4_cmake -S "$HERE" -B "$B" -G Ninja -DPBOX_VERSION="$VERSION" -DOPENNOW_DEPS="
 ninja -C "$B" -j"$JOBS" > "$LOGS-build.log" 2>&1 || { tail -60 "$LOGS-build.log"; exit 1; }
 STAGE="$B/stage"
 rm -rf "$STAGE"
-mkdir -p "$STAGE/sce_sys" "$STAGE/assets/fonts"
+mkdir -p "$STAGE/sce_sys" "$STAGE/assets/fonts" "$STAGE/assets/audio"
 cp "$B/pbox_now_eboot/eboot.bin" "$STAGE/eboot.bin"
 cp "$ROOT/sce_sys/icon0.png" "$STAGE/sce_sys/"
 cp "$ROOT/sce_sys/pic0.dds" "$ROOT/sce_sys/pic1.dds" "$STAGE/sce_sys/"
 cp "$ROOT/assets/cacert.pem" "$ROOT/assets/banner.txt" "$ROOT/assets/logo.rgba" "$STAGE/assets/"
 cp "$ROOT"/assets/fonts/*.ttf "$STAGE/assets/fonts/"
+cp "$ROOT"/assets/audio/interface.pboxopus "$ROOT"/assets/audio/navigation.pcm "$STAGE/assets/audio/"
 if [ -d "$ROOT/assets/licenses" ]; then cp -r "$ROOT/assets/licenses" "$STAGE/assets/"; fi
 if [ -d "$ROOT/assets/fonts/licenses" ]; then cp -r "$ROOT/assets/fonts/licenses" "$STAGE/assets/fonts/"; fi
 cp "$ROOT/LICENSE" "$ROOT/THIRD_PARTY_NOTICES.md" "$ROOT/UPSTREAM.md" "$ROOT/CHANGES_PBOX.md" "$ROOT/PBOX_ADDITIONAL_NOTICES.md" "$STAGE/"

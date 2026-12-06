@@ -6,7 +6,8 @@ enum { file_size = 320 };
 static const char app_root[] = OPENNOW_SANDBOX_APP_ROOT;
 static const char storage_root[] = OPENNOW_SANDBOX_STORAGE_ROOT;
 
-#define APP_FILES(X) X("assets/cacert.pem") X("assets/forwarder-template") X("opennow-tile-installer.elf")
+#define APP_FILES(X) X("assets/cacert.pem") X("assets/forwarder-template") \
+    X("assets/audio/interface.pboxopus") X("assets/audio/navigation.pcm") X("opennow-tile-installer.elf")
 #define STORAGE_FILES(X) X("account.bin") X("settings.bin") X("session.bin") X("artwork") \
     X("network.log") X("media.log") X("ui-perf.log") X("ui-perf.on") X("end-shortcut.bin") X("recent.bin") X("hwdec.try") X("video-sps.bin") X("live-video.status") X("tile-stage") X("gpu-present.off") X("video-stats.off")
 #define NAME(n) n,

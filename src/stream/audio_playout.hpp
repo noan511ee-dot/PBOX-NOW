@@ -12,6 +12,7 @@ class PlayoutQueue
     {
         outputChannels_ = channels == 8 ? 8 : 2;
         read_ = used_ = peak_ = dropped_ = underruns_ = 0;
+        lastFrame_.fill(0);
         target_ = 960;
         packetFrames_ = 0;
         primed_ = false;
@@ -20,6 +21,7 @@ class PlayoutQueue
     void clear() noexcept
     {
         read_ = used_ = packetFrames_ = 0;
+        lastFrame_.fill(0);
         primed_ = false;
     }
     void push(const std::int16_t *pcm, unsigned frames, unsigned channels) noexcept
@@ -50,7 +52,10 @@ class PlayoutQueue
                                           target_ + packetFrames_))
             primed_ = true;
         if (!primed_)
+        {
+            lastFrame_.fill(0);
             return;
+        }
         const unsigned count = std::min(used_, grain);
         for (unsigned i = 0; i < count; ++i)
             std::copy_n(pcm_.data() + ((read_ + i) % capacity) * outputChannels_, outputChannels_,
@@ -59,10 +64,24 @@ class PlayoutQueue
         used_ -= count;
         if (count < grain)
         {
+            const unsigned fade = std::min(32u, grain - count);
+            for (unsigned i = 0; i < fade; ++i)
+                for (unsigned channel = 0; channel < outputChannels_; ++channel)
+                {
+                    const std::int16_t start = count ? block[(count - 1) * outputChannels_ + channel]
+                                                     : lastFrame_[channel];
+                    block[(count + i) * outputChannels_ + channel] = static_cast<std::int16_t>(
+                        static_cast<std::int32_t>(start) * static_cast<std::int32_t>(fade - i - 1) /
+                        static_cast<std::int32_t>(fade));
+                }
             primed_ = false;
             ++underruns_;
             target_ = std::min(1920u, target_ + 480);
         }
+        if (count == grain)
+            std::copy_n(block + (grain - 1) * outputChannels_, outputChannels_, lastFrame_.data());
+        else
+            lastFrame_.fill(0);
     }
     unsigned frames() const noexcept
     {
@@ -87,6 +106,7 @@ class PlayoutQueue
 
   private:
     std::array<std::int16_t, capacity * 8> pcm_{};
+    std::array<std::int16_t, 8> lastFrame_{};
     unsigned outputChannels_ = 2, read_ = 0, used_ = 0, peak_ = 0, dropped_ = 0, underruns_ = 0,
              target_ = 960, packetFrames_ = 0;
     bool primed_ = false;

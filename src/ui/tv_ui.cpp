@@ -274,7 +274,7 @@ const char* tr(const Model& m, const char* en) {
 
 void topNavigation(Canvas& c, const Model& m) {
     struct Destination { const char* name; Section section; };
-    // Home is the local recent-games landing; Library always opens the GFN-owned library.
+    // Home shows recent games; Library is the NVIDIA-owned catalog.
     const Destination items[]={{tr(m,"HOME"),Section::recent},{tr(m,"GAMES"),Section::browse},
         {tr(m,"LIBRARY"),Section::library},{tr(m,"SETTINGS"),Section::settings}};
     const auto navIndex=[](Section s) {
@@ -558,9 +558,9 @@ void keycap(Canvas& c, float rightX, float cy, string_view text) {
     c.roundRectStroke(rightX-w,cy-14,w,28,8,1,face,70);
     labelCenter(c,Face::black,13,rightX-w/2,cy,text,muted,0.04f);
 }
-void localizedHeading(Canvas& c, const Model& m, float x, float cy, const char* en, const char* ar, float size) {
-    const char* text=m.arabic?ar:en;
-    label(c,m.arabic?Face::semibold:Face::black,size,x,cy,text,face,0.01f);
+void bilingualHeading(Canvas& c, const Model& m, float x, float cy, const char* en, const char* ar, float size) {
+    if(m.arabic) label(c,Face::semibold,size,x,cy,ar,face);
+    else label(c,Face::black,size,x,cy,en,face,0.01f);
 }
 constexpr float landscapeW=256, landscapeH=170;
 void landscapeCard(Canvas& c, const Model& m, const Game& game, float x, float y, bool focused) {
@@ -617,7 +617,7 @@ void landscapeGrid(Canvas& c, const Model& m, const CloudView& v) {
     if(m.section==Section::library&&rows>1) {
         // The second row gets its own bilingual heading, matching the reference.
         constexpr float hy=y+stepY-48;
-        localizedHeading(c,m,49,hy,"MY LIBRARY","مكتبتي",28);
+        bilingualHeading(c,m,49,hy,"MY LIBRARY","مكتبتي",28);
         labelRight(c,Face::black,19,1874,hy,m.arabic?tr(m,"See all"):"SEE ALL",accent,0.04f);
     }
     for(unsigned i=0;i<slots;++i) {
@@ -762,7 +762,7 @@ void collectionHeading(Canvas& c, const Model& m, const CloudView& v) {
     const char* en=recent?"RECENTLY PLAYED":"MY FAVORITES";
     const char* ar=recent?"الأخيرة":"مفضلاتي";
     constexpr float y=573;
-    localizedHeading(c,m,49,y,en,ar,28);
+    bilingualHeading(c,m,49,y,en,ar,28);
     const float capW=textWidth(Face::black,13,"R1",0.04f)+20;
     keycap(c,1874,y,"R1");
     const char* all=m.arabic?"الكل":"SEE ALL";
@@ -1393,7 +1393,7 @@ void languagePane(Canvas& c, const Model& m) {
     const float y=rowsTop; const float rx=rowsX+rowsW-22;
     rowFrame(c,m,rowsX,y,rowsW,96,m.settingsContent&&m.settingsRow==0);
     rowText(c,rowsX,y,96,tr(m,"Language"),m.arabic?"العربية":"English",muted,false,face,620);
-        const Option options[]={{"English",!m.arabic,false},{m.arabic?"العربية":"Arabic",m.arabic,false}};
+    const Option options[]={{"English",!m.arabic,false},{m.arabic?"العربية":"Arabic",m.arabic,false}};
     segments(c,m,18,rx,y+48,options,2);
     rowFrame(c,m,rowsX,y+100,rowsW,84,false);
     rowText(c,rowsX,y+100,84,m.arabic?"تغيير فوري":"Changes apply immediately",m.arabic?"يتم حفظ اللغة تلقائيًا في /data/pbox-now/":"The choice is saved automatically in /data/pbox-now/",muted);
@@ -1450,8 +1450,7 @@ void paneIcon(Canvas& c, SettingsPane pane, float x, float cy) {
     }
 }
 const char* paneName(SettingsPane pane) {
-    // SettingsPane still reserves the legacy About enum value in tv_ui.hpp.
-    // Keep the remaining labels aligned with that enum while omitting About.
+    // SettingsPane retains its legacy About slot; it is deliberately not shown.
     switch(pane) {
     case SettingsPane::stream: return "Streaming";
     case SettingsPane::display: return "Display & audio";
@@ -1950,8 +1949,8 @@ void stageLine(Canvas& c, const Model& m, float cy, int number, const char* text
         labelCenter(c,Face::mono,15,cx,cy,n,muted);
     }
     const bool two=state==1&&sub;
-    label(c,Face::black,21,196,two?cy-10:cy,text,state==0?muted:face);
-    if(two)label(c,Face::semibold,15,196,cy+15,sub,muted);
+    label(c,Face::black,21,178,two?cy-10:cy,text,state==0?muted:face);
+    if(two)label(c,Face::semibold,15,178,cy+15,sub,muted);
 }
 void progress(Canvas& c, const Model& m) {
     const auto& cv=m.session;
@@ -2005,8 +2004,8 @@ void progress(Canvas& c, const Model& m) {
     if(m.streaming) {
         const Hint left[]={{Glyph::touchpad,"Mouse"},{Glyph::options,"Keyboard",Glyph::triangle},{Glyph::options,"Back",Glyph::square}};
         hintRow(c,left,3,120);
-        fitted(c,Face::mono,15,144,930,cv.message,1160,muted);
-    } else fitted(c,Face::mono,15,144,hintY,cv.message,1160,muted);
+        fitted(c,Face::mono,15,120,930,cv.message,1200,muted);
+    } else fitted(c,Face::mono,15,120,hintY,cv.message,1200,muted);
 }
 
 void failure(Canvas& c, const Model& m) {

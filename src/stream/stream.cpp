@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // NVIDIA signaling and controller wire formats adapted from OpenNOW-Switch (MIT).
 #include "stream.hpp"
+#include "../audio/menu_audio.hpp"
 #include "../version.hpp"
 extern "C" {
 #include "peer.h"
@@ -54,6 +55,9 @@ bool Stream::start(const Session& s,const char* device) {
  const auto authorityEnd=url.find_first_of("/?#",6);
  const auto authority=url.substr(std::min<std::size_t>(6,url.size()),authorityEnd==std::string::npos?std::string::npos:authorityEnd-6);
  if(url.rfind("wss://",0)||authority.empty()||authority.find('@')!=std::string::npos||url.find('#')!=std::string::npos||url.find_first_of("\r\n\t ")!=std::string::npos){fail("Invalid secure signaling endpoint");release();return false;}
+#ifdef OPENNOW_PS4
+ opennow_menu_audio_pause();
+#endif
  if(!media_.start(settings_,s.audioChannels)){fail("Could not initialize video decoder / audio output");release();return false;}
  if(peer_init()!=0){fail("WebRTC runtime initialization failed");release();return false;}runtimeReady_=true;
  PeerConfiguration config{};config.video_codec=settings_.codec()==VideoCodec::hevc?CODEC_HEVC:CODEC_H264;config.audio_codec=CODEC_OPUS;config.datachannel=DATA_CHANNEL_STRING;config.user_data=this;config.onvideopacket=video;config.onaudiopacket=audio;

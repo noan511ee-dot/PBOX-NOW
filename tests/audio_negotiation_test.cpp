@@ -81,7 +81,8 @@ int main() {
  queue.push(pcm.data(),480,8);queue.pop(block);assert(queue.frames()==960&&block[0]==0);
  queue.push(pcm.data(),480,8);queue.pop(block);assert(queue.frames()==1184&&block[0]==1234&&block[2047]==1234);
  for(int i=0;i<5;++i)queue.pop(block);
- assert(queue.frames()==0&&queue.underruns()==1&&queue.target()==1440&&block[160*8]==0);
+ assert(queue.frames()==0&&queue.underruns()==1&&queue.target()==1440);
+ assert(block[160*8]>0&&block[191*8]==0&&block[192*8]==0&&block[255*8]==0);
  for(int round=0;round<5;++round){queue.clear();queue.push(pcm.data(),1920,8);queue.push(pcm.data(),1920,8);while(queue.frames())queue.pop(block);queue.pop(block);}
  assert(queue.target()==1920);
  queue.clear();queue.pop(block);assert(block[0]==0);
