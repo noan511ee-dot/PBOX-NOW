@@ -28,9 +28,9 @@ constexpr Color rgb(unsigned hex) {
 }
 // PBOX-NOW dashboard palette: near-black surfaces with the neon-lime identity
 // from the supplied reference design. Keep the high-contrast face colors for PS4.
-constexpr Color shell=rgb(0x070909), face=rgb(0xF4F7F2), faceText=rgb(0x071006), accent=rgb(0x8BFF00);
+constexpr Color shell=rgb(0x080B0E), face=rgb(0xF4F7F2), faceText=rgb(0x071006), accent=rgb(0x8CE600);
 constexpr Color muted=rgb(0xD2D8CF), dim=rgb(0x7E8A7A), black=rgb(0x000000);
-constexpr Color mint=rgb(0x9DFF24), violet=rgb(0x52A800), yellow=rgb(0xFFD166), coral=rgb(0xFF8A80);
+constexpr Color mint=rgb(0x9DFF24), violet=rgb(0x76B900), yellow=rgb(0xFFD166), coral=rgb(0xFF8A80);
 constexpr Color sheetFill=rgb(0x0D120D);
 constexpr unsigned glassAlpha=184, strongAlpha=240, seamAlpha=36;
 constexpr float hintY=984;
@@ -253,89 +253,106 @@ float drawHint(Canvas& c, const Hint& h, float x, float cy, float size=hintSize,
     x+=label(c,Face::extrabold,text,x,cy,h.text,h.ink);
     return x-start;
 }
-float hintRowWidth(const Hint* items, unsigned count, float gap=22) {
-    float w=0;for(unsigned i=0;i<count;++i)w+=hintWidth(items[i])+(i?gap:0);return w;
+float hintRowWidth(const Hint* items, unsigned count, float gap=22, float size=hintSize, float text=hintLabel) {
+    float w=0;for(unsigned i=0;i<count;++i)w+=hintWidth(items[i],size,text)+(i?gap:0);return w;
 }
-void hintRow(Canvas& c, const Hint* items, unsigned count, float x, float cy=hintY, float gap=22) {
-    for(unsigned i=0;i<count;++i)x+=drawHint(c,items[i],x,cy)+gap;
+void hintRow(Canvas& c, const Hint* items, unsigned count, float x, float cy=hintY, float gap=22,
+             float size=hintSize, float text=hintLabel) {
+    for(unsigned i=0;i<count;++i)x+=drawHint(c,items[i],x,cy,size,text)+gap;
 }
 
 const char* tr(const Model& m, const char* en) {
     if(!m.arabic)return en;
     struct Pair { const char* e; const char* a; };
     static constexpr Pair pairs[]={{"HOME","الرئيسية"},{"LIBRARY","مكتبتي"},{"RECENT","الأخيرة"},{"GAMES","الألعاب"},{"SETTINGS","الإعدادات"},
-        {"Streaming","البث"},{"Display & audio","الشاشة والصوت"},{"Input & controllers","الإدخال ووحدات التحكم"},{"Cover art & cache","الأغلفة والتخزين"},{"Account","الحساب"},{"About","حول"},{"Network","الشبكة"},{"Language","اللغة"},
-        {"English","English"},{"Arabic","العربية"},{"Close app","إغلاق التطبيق"},{"Select","اختيار"},{"Sections","الأقسام"},{"Settings","الإعدادات"},{"Saved on this PS4","تم الحفظ على هذا الجهاز"}};
+        {"Streaming","البث"},{"Display & audio","الشاشة والصوت"},{"Input & controllers","الإدخال ووحدات التحكم"},{"Cover art & cache","الأغلفة والتخزين"},{"Account","الحساب"},{"Network","الشبكة"},{"Language","اللغة"},
+        {"English","English"},{"Arabic","العربية"},{"Close app","إغلاق التطبيق"},{"Select","اختيار"},{"Sections","الأقسام"},{"All","الكل"},{"See all","عرض الكل"},
+        {"Settings","الإعدادات"},{"Saved on this PS4","تم الحفظ على هذا الجهاز"}};
     for(const auto& p:pairs)if(std::strcmp(en,p.e)==0)return p.a;
     return en;
 }
 
 void topNavigation(Canvas& c, const Model& m) {
     struct Destination { const char* name; Section section; };
-    // Labels match the existing L1/R1 section order and functions.
-    const Destination items[]={{tr(m,"HOME"),Section::library},{tr(m,"RECENT"),Section::recent},
-        {tr(m,"GAMES"),Section::browse},{tr(m,"SETTINGS"),Section::settings}};
-    constexpr float x=540, step=175, y=30;
-    const float active=follow(m,motionKey(navAnim),static_cast<float>(m.section),30,0.001f);
-    c.roundRect(x+active*step+10,y,160,58,12,violet,36);
-    c.roundRect(x+active*step+38,94,104,3,1.5f,accent);
+    // Order: Home, Games, Library (recent), Settings. L1/R1 still step through the four sections.
+    const Destination items[]={{tr(m,"HOME"),Section::library},{tr(m,"GAMES"),Section::browse},
+        {tr(m,"LIBRARY"),Section::recent},{tr(m,"SETTINGS"),Section::settings}};
+    const auto navIndex=[](Section s) {
+        return s==Section::library?0:s==Section::browse?1:s==Section::recent?2:3;
+    };
+    constexpr float first=674, step=180, pillX=557, pillW=1196, pillY=27, pillH=66, tabW=176, tabH=54;
+    const float active=follow(m,motionKey(navAnim),static_cast<float>(navIndex(m.section)),30,0.001f);
+    c.roundRect(pillX,pillY,pillW,pillH,33,black,165);
+    c.roundRect(pillX,pillY,pillW,pillH,33,face,10);
+    c.roundRectStroke(pillX,pillY,pillW,pillH,33,1,face,40);
+    const float ax=first+active*step-tabW/2;
+    c.roundRect(ax-8,pillY+2,tabW+16,tabH+8,33,accent,20);
+    c.roundRect(ax,pillY+6,tabW,tabH,27,rgb(0x17330A),240);
+    c.roundRectStroke(ax,pillY+6,tabW,tabH,27,1,accent,70);
+    c.roundRect(ax+tabW/2-44,pillY+pillH-9,88,3,1.5f,accent,130);
     for(unsigned i=0;i<4;++i)
-        labelCenter(c,Face::extrabold,19,x+i*step+step/2,59,items[i].name,items[i].section==m.section?accent:muted,0.04f);
+        labelCenter(c,Face::extrabold,22,first+i*step,pillY+pillH/2,items[i].name,items[i].section==m.section?accent:muted,0.02f);
 }
 
 const char* queryText(const Model& m) {return m.searchText?m.searchText:"";}
-void headerSearch(Canvas& c, const Model& m) {
-    constexpr float x=1250, y=30, w=220, h=64;
+void searchButton(Canvas& c, const Model& m) {
+    constexpr float cx=1711, cy=60;
     const char* query=queryText(m);
-    c.roundRect(x,y,w,h,16,shell,220);
-    c.roundRectStroke(x,y,w,h,16,1,accent,75);
-    c.ring(x+27,y+28,8,2.4f,face);
-    c.line(x+33,y+34,x+40,y+41,2.6f,face);
-    fitted(c,Face::extrabold,16,x+52,y+25,*query?query:(m.arabic?"بحث":"SEARCH"),w-102,face,0.06f);
-    labelRight(c,Face::mono,12,x+w-14,y+43,m.arabic?"△":"TRIANGLE",muted,0.05f);
+    if(*query) {
+        // Keep the current search visible next to the icon without the old
+        // boxed header field; the reference keeps only a magnifier here.
+        char text[128];std::snprintf(text,sizeof(text),"%s",query);
+        const float w=std::min(210.0f,textWidth(Face::semibold,14,text)+70);
+        c.roundRect(cx-34-w,30,w,60,30,shell,230);
+        c.roundRectStroke(cx-34-w,30,w,60,30,1,accent,90);
+        fitted(c,Face::semibold,14,cx-34-w+18,60,text,w-54,muted);
+    }
+    c.ring(cx-5,cy-5,8,2.4f,face);
+    c.line(cx+2,cy+2,cx+10,cy+10,2.6f,face);
 }
 
 void chrome(Canvas& c, const Model& m, string_view title, bool nav, const Hint* left, unsigned leftCount, const Hint* right, unsigned rightCount, bool bottom=true) {
     layer(c,1,0,0);
-    c.roundRect(32,20,1856,90,18,shell,248);
-    c.roundRect(64,109,1792,2,0,accent,96);
-    c.imageScaled(64,24,72,72,pboxLogoPixels,180,180,10);
-    label(c,Face::black,25,150,48,PBOX_APP_NAME,face,0.02f);
-    label(c,Face::mono,12,150,77,PBOX_APP_CREDIT,accent,0.04f);
-    label(c,Face::semibold,13,232,101,m.arabic?"بث سحابي":"CLOUD GAMING",muted,0.03f);
+    // Full-width dashboard bar, like the reference: logo left, navigation in
+    // the middle, a search icon and the account avatar at the right edge.
+    for(unsigned band=0;band<6;++band)c.roundRect(0,static_cast<float>(band)*24,1920,24,0,shell,static_cast<unsigned>(215-band*36));
+    c.imageScaled(56,16,80,80,pboxLogoPixels,180,180,10);
+    {
+        const float nameSize=std::floor(44*283.0f/textWidth(Face::black,44,PBOX_APP_NAME,0.01f));
+        const float wp=textWidth(Face::black,nameSize,"PBOX-",0.01f);
+        label(c,Face::black,nameSize,142,52,"PBOX-",face,0.01f);
+        label(c,Face::black,nameSize,142+wp,52,"NOW",accent,0.01f);
+        labelRight(c,Face::semibold,15,142+283,88,"BY PBOX-NOW",face,0.02f);
+        const char* latin="CLOUD GAMING  |  ";
+        const char* arabic="ألعاب بلا حدود";
+        const float lw=textWidth(Face::semibold,15,latin,0.02f), aw=textWidth(Face::semibold,16,arabic);
+        const float sx=425-lw-aw;
+        label(c,Face::semibold,15,sx,120,latin,face,0.02f);
+        label(c,Face::semibold,16,sx+lw,120,arabic,face);
+    }
     if(nav)topNavigation(c,m);
-    else fitted(c,Face::black,24,620,60,title,700,face);
+    else fitted(c,Face::black,24,560,60,title,900,face);
+    searchButton(c,m);
     const bool signedIn=m.login.state==State::authenticated;
-    const char* name=signedIn?(*m.login.displayName?m.login.displayName:"NVIDIA account"):"Guest";
-    char tierTag[32]{};
-    for(unsigned i=0;signedIn&&m.login.tier[i]&&i+1<sizeof(tierTag);++i)tierTag[i]=m.login.tier[i]>='a'&&m.login.tier[i]<='z'?static_cast<char>(m.login.tier[i]-32):m.login.tier[i];
-    const char* tag=signedIn?(*tierTag?tierTag:nullptr):"SIGNED OUT";
     char initial[2]={signedIn?(*m.login.displayName?m.login.displayName[0]:'N'):'G',0};
     if(static_cast<unsigned char>(initial[0])>=128)initial[0]=signedIn?'N':'G';
     if(initial[0]>='a'&&initial[0]<='z')initial[0]=static_cast<char>(initial[0]-32);
-    if(nav)headerSearch(c,m);
-    constexpr float sx=1482, sw=374;
-    panel(c,sx,30,sw,64,14,true);
-    c.disc(sx+32,62,21,violet);
-    c.ring(sx+32,62,20,1.5f,accent,180);
-    labelCenter(c,Face::black,18,sx+32,62,initial,face);
-    fitted(c,Face::extrabold,18,sx+65,49,name,sw-87,face);
-    const char* status=signedIn?(m.login.sessionSaved?"Login saved":"Login not saved"):"Not signed in";
-    dot(c,sx+69.5f,76,signedIn?(m.login.sessionSaved?mint:yellow):muted);
-    char account[128];
-    if(tag)std::snprintf(account,sizeof(account),"%s \xC2\xB7 %s",status,tag);
-    else std::snprintf(account,sizeof(account),"%s",status);
-    fitted(c,Face::mono,12,sx+82,76,account,sw-104,muted);
+    c.disc(1827,60,38,black,190);
+    c.disc(1827,60,34,violet);
+    c.ring(1827,60,36,2,face,80);
+    labelCenter(c,Face::black,26,1827,60,initial,face);
+    dot(c,1827+25,60+25,signedIn?(m.login.sessionSaved?mint:yellow):muted);
     if(!bottom)return;
-    c.roundRect(64,956,1792,1,0,violet,78);
-    hintRow(c,left,leftCount,64);
-    hintRow(c,right,rightCount,1856-hintRowWidth(right,rightCount));
+    // A slim bottom strip keeps controller hints readable over the library row.
+    c.roundRect(0,1044,1920,36,0,shell,220);
+    c.roundRect(64,1043,1792,1,0,violet,60);
+    hintRow(c,left,leftCount,64,1068,18,20,12);
+    hintRow(c,right,rightCount,1856-hintRowWidth(right,rightCount,18,20,12),1068,18,20,12);
     if(nav) {
-        const Hint sections{Glyph::l1,"Sections",Glyph::r1,nullptr,muted,"/"};
-        drawHint(c,sections,960-hintWidth(sections)/2,hintY,26,15);
+        const Hint sections{Glyph::l1,tr(m,"Sections"),Glyph::r1,nullptr,muted,"/"};
+        drawHint(c,sections,960-hintWidth(sections,20,12)/2,1068,20,12);
+        label(c,Face::mono,11,1190,1068,"Based on OpenNOW-PS4 (GPL-3.0)",dim,0.02f);
     }
-    label(c,Face::mono,12,64,1035,PBOX_APP_CREDIT,dim);
-    labelRight(c,Face::mono,12,1856,1035,"PS4  |  GeForce NOW client",dim);
 }
 
 struct Button { Glyph glyph; const char* text; bool primary=false, danger=false; };
@@ -359,11 +376,21 @@ float actionButton(Canvas& c, const Button& b, float x, float y, float h=72, flo
 
 float lerp(float a, float b, float t) {return a+(b-a)*t;}
 void screenBase(Canvas& c, Color tint) {
-    const Color base=mix(shell,tint,0.06f);
-    for(unsigned row=0;row<1080;++row) {
-        const Color color=row<432?mix(base,accent,0.07f*(1-row/432.0f)):base;
-        c.rectangle(0,row,1920,1,color);
+    // The row colours only depend on the tint; cache them so a dashboard frame
+    // does not repeat 1080 colour mixes.
+    static Color rows[1080];
+    static Color cached=static_cast<Color>(0);
+    static bool ready=false;
+    if(!ready||cached!=tint) {
+        const Color base=mix(shell,tint,0.06f);
+        for(unsigned row=0;row<1080;++row) {
+            Color v=row<432?mix(base,accent,0.04f*(1-row/432.0f)):base;
+            if(row>700)v=mix(v,rgb(0x0F3304),0.40f*(row-700)/380.0f);
+            rows[row]=v;
+        }
+        cached=tint;ready=true;
     }
+    for(unsigned row=0;row<1080;++row)c.rectangle(0,row,1920,1,rows[row]);
 }
 bool wantHero(const Model& m, const Game* game) {
     return game&&m.art&&*game->hero&&m.art->want(game->hero,art::Kind::hero,m.frame)==art::State::ready;
@@ -479,7 +506,7 @@ void poster(Canvas& c, const Model& m, const Game& game, unsigned index, float x
         const unsigned lines=drawWrapped(c,Face::black,15,0,0,19,game.title,posterW-24,3,face,255,false);
         drawWrapped(c,Face::black,15,px+12,py+h-8-32-8-lines*19.0f,19,game.title,posterW-24,3,face,alphaOf(1-shown));
     }
-    if(shown>0)m.art->draw(c,game.art,art::Kind::tile,px,py,w,h,radius,alphaOf(shown));
+    if(shown>0&&m.art)m.art->draw(c,game.art,art::Kind::tile,px,py,w,h,radius,alphaOf(shown));
     c.scrim(px,py,w,h,radius,0.6f,black,alphaOf(0.82f));
     c.roundRect(px+8,py+h-8-32,32,32,16,black,140);
     storeMark(c,px+8+16,py+h-8-16,24,game.store);
@@ -528,28 +555,45 @@ void posterGrid(Canvas& c, const Model& m, const CloudView& v, unsigned focus, c
     c.setClip(saved);
 }
 
-constexpr float landscapeW=240, landscapeH=178, landscapeArtH=135;
+void keycap(Canvas& c, float rightX, float cy, string_view text) {
+    const float w=textWidth(Face::black,13,text,0.04f)+20;
+    c.roundRect(rightX-w,cy-14,w,28,8,black,210);
+    c.roundRectStroke(rightX-w,cy-14,w,28,8,1,face,70);
+    labelCenter(c,Face::black,13,rightX-w/2,cy,text,muted,0.04f);
+}
+void bilingualHeading(Canvas& c, float x, float cy, const char* en, const char* ar, float size) {
+    label(c,Face::black,size,x,cy,en,face,0.01f);
+    float at=x+textWidth(Face::black,size,en,0.01f)+14;
+    label(c,Face::semibold,size,at,cy,"|",face);
+    at+=textWidth(Face::semibold,size,"|")+14;
+    label(c,Face::semibold,size-2,at,cy,ar,face);
+}
+constexpr float landscapeW=256, landscapeH=170;
 void landscapeCard(Canvas& c, const Model& m, const Game& game, float x, float y, bool focused) {
-    panel(c,x,y,landscapeW,landscapeH,12,true);
+    c.roundRect(x,y,landscapeW,landscapeH,18,storeInfo(game.store).color);
     art::State state=art::State::missing;
     if(m.art&&*game.art)state=m.art->want(game.art,art::Kind::tile,m.frame);
     const Clip saved=c.clip();
-    c.setClip(x,y,landscapeW,landscapeArtH);
-    c.roundRect(x,y,landscapeW,landscapeArtH,12,storeInfo(game.store).color);
-    if(state==art::State::ready) {
-        // Center-crop the cached real cover, keeping its aspect ratio. No bundled game imagery.
+    c.setClip(x,y,landscapeW,landscapeH);
+    if(state==art::State::ready&&m.art) {
+        // Center-crop the portrait cover into the landscape card; stretching it
+        // would distort every real catalog image.
         const float artH=landscapeW*art::tileHeight/art::tileWidth;
-        m.art->draw(c,game.art,art::Kind::tile,x,y-(artH-landscapeArtH)*0.35f,landscapeW,artH,0,255);
+        m.art->draw(c,game.art,art::Kind::tile,x,y-(artH-landscapeH)*0.1f,landscapeW,artH,18,255);
     } else {
-        if(state==art::State::loading)shimmer(c,m,x,y,landscapeW,landscapeArtH,12);
-        drawWrapped(c,Face::black,20,x+16,y+38,26,game.title,landscapeW-32,2,face);
+        if(state==art::State::loading)shimmer(c,m,x,y,landscapeW,landscapeH,18);
+        drawWrapped(c,Face::black,18,x+14,y+24,24,game.title,landscapeW-28,2,face);
     }
-    c.scrim(x,y,landscapeW,landscapeArtH,0,0.65f,black,140);
+    c.scrim(x,y+landscapeH-58,landscapeW,58,0,0.0f,black,225);
+    fitted(c,Face::extrabold,14,x+12,y+landscapeH-20,game.title,landscapeW-62,face);
+    storeMark(c,x+landscapeW-24,y+landscapeH-22,22,game.store);
     c.setClip(saved);
-    fitted(c,Face::extrabold,15,x+12,y+landscapeArtH+15,game.title,landscapeW-24,face);
-    fitted(c,Face::mono,11,x+12,y+landscapeArtH+33,storeName(game.store),landscapeW-42,muted);
-    if(game.owned||m.section==Section::library)dot(c,x+landscapeW-17,y+landscapeArtH+32,mint);
-    c.roundRectStroke(x,y,landscapeW,landscapeH,12,1,focused?accent:violet,focused?255:90);
+    c.roundRectStroke(x,y,landscapeW,landscapeH,18,focused?3:1,focused?accent:face,focused?255:35);
+    if(focused) {
+        c.roundRectStroke(x-4,y-4,landscapeW+8,landscapeH+8,22,3,accent,150);
+        c.roundRectStroke(x-8,y-8,landscapeW+16,landscapeH+16,26,4,accent,70);
+        c.roundRectStroke(x-13,y-13,landscapeW+26,landscapeH+26,31,5,accent,28);
+    }
 }
 void landscapePageCard(Canvas& c, float x, float y, bool loading, bool failed) {
     panel(c,x,y,landscapeW,landscapeH,12,true);
@@ -567,16 +611,21 @@ void landscapeGrid(Canvas& c, const Model& m, const CloudView& v) {
     const bool hasPage=v.hasNext||v.state==CloudState::loading;
     const unsigned slots=v.count+(hasPage?1:0);
     if(!slots)return;
+    const unsigned rows=(slots+columns-1)/columns;
     const unsigned focus=std::min(m.focus,slots-1), focusRow=focus/columns;
     const std::uint32_t section=static_cast<std::uint32_t>(m.section);
     const float scroll=follow(m,motionKey(scrollAnim,section),static_cast<float>(focusRow?focusRow-1:0),22,0.002f);
     const float ringRow=follow(m,motionKey(ringAnim,section),static_cast<float>(focusRow),22,0.002f);
     const float ringColumn=follow(m,motionKey(ringAnim,section,1),static_cast<float>(focus%columns),36,0.002f);
-    constexpr float x=52, y=558, stepX=258, stepY=238, clipBottom=1040;
+    constexpr float x=46, y=612, stepX=275, stepY=284, clipBottom=1080;
     const Clip saved=c.clip();
-    c.setClip(40,y-10,1840,clipBottom-y+10);
-    if(m.section==Section::library&&((slots+columns-1)/columns)>1)
-        label(c,Face::black,24,52,y+stepY-34,m.arabic?"مكتبتي":"MY LIBRARY",face);
+    c.setClip(0,y-16,1920,clipBottom-y+16);
+    if(m.section==Section::library&&rows>1) {
+        // The second row gets its own bilingual heading, matching the reference.
+        constexpr float hy=y+stepY-48;
+        bilingualHeading(c,49,hy,"MY LIBRARY","مكتبتي",28);
+        labelRight(c,Face::black,19,1874,hy,m.arabic?tr(m,"See all"):"SEE ALL",accent,0.04f);
+    }
     for(unsigned i=0;i<slots;++i) {
         const float py=std::round(y+(static_cast<float>(i/columns)-scroll)*stepY);
         const float px=x+(i%columns)*stepX;
@@ -587,7 +636,11 @@ void landscapeGrid(Canvas& c, const Model& m, const CloudView& v) {
         if(i<v.count)landscapeCard(c,m,v.games[i],px,py,i==focus);
         else landscapePageCard(c,px,py,v.state==CloudState::loading,v.state==CloudState::failed);
     }
-    focusFrame(c,x+ringColumn*stepX,y+(ringRow-scroll)*stepY,landscapeW,landscapeH,12,150);
+    {
+        const float fx=x+ringColumn*stepX, fy=y+(ringRow-scroll)*stepY;
+        c.roundRectStroke(fx-9,fy-9,landscapeW+18,landscapeH+18,27,5,accent,60);
+        focusFrame(c,fx,fy,landscapeW,landscapeH,18,150);
+    }
     c.setClip(saved);
 }
 
@@ -599,13 +652,6 @@ void searchField(Canvas& c, float x, float y, float w, string_view text, bool qu
     c.ring(x+84,cy-3,7,2.4f,face);c.line(x+89,cy+2,x+95,cy+8,2.6f,face);
     fitted(c,Face::bold,18,x+110,cy,text,w-110-24,query?face:muted);
 }
-const char* storeCatalogText(const Model& m, char* buffer, std::size_t size) {
-    const char* query=queryText(m);
-    if(*query)std::snprintf(buffer,size,"\xE2\x80\x9C%.90s\xE2\x80\x9D \xC2\xB7 new search",query);
-    else std::snprintf(buffer,size,"Search all GeForce NOW games");
-    return buffer;
-}
-
 struct Message { const char* title; const char* body; Button primary; Button secondary; };
 void centeredMessage(Canvas& c, float cx, float cy, float width, const Message& msg) {
     const unsigned lines=drawWrapped(c,Face::semibold,18,0,0,26,msg.body?msg.body:"",width,3,muted,255,false);
@@ -652,64 +698,84 @@ void arabicLabel(Canvas& c, const PboxArabicMask& mask, float x, float y, Color 
 }
 void featuredHero(Canvas& c, const Model& m, const CloudView& v, unsigned focus) {
     const unsigned selected=v.count?std::min(focus,v.count-1):0;
-    const Game& game=v.games[selected];
-    constexpr float x=52, y=122, w=1816, h=382, ix=92;
-    c.verticalGradient(x,y,w,h,18,sheetFill,rgb(0x17330E));
+    const Game* game=v.count?&v.games[selected]:nullptr;
+    constexpr float x=0, y=0, w=1920, h=590, ix=64;
+    c.rectangle(0,0,1920,590,shell);
     const Clip saved=c.clip();
     c.setClip(x,y,w,h);
-    if(wantHero(m,&game)) {
-        // Fill the banner's right art area without stretching the 16:9 source game art.
-        constexpr float ax=650, aw=1218, ah=aw*art::heroHeight/art::heroWidth;
-        m.art->draw(c,game.hero,art::Kind::hero,ax,y-(ah-h)*0.28f,aw,ah,0,255);
-    } else if(m.art&&*game.art) {
-        const auto state=m.art->want(game.art,art::Kind::tile,m.frame);
+    if(game&&wantHero(m,game)) {
+        // A full-bleed 16:9 banner, cropped vertically rather than stretched.
+        constexpr float aw=1920, ah=1080;
+        m.art->draw(c,game->hero,art::Kind::hero,0,y-(ah-h)*0.08f,aw,ah,0,255);
+    } else if(game&&m.art&&*game->art) {
+        const auto state=m.art->want(game->art,art::Kind::tile,m.frame);
         if(state==art::State::ready) {
-            constexpr float aw=470, ah=aw*art::tileHeight/art::tileWidth;
-            m.art->draw(c,game.art,art::Kind::tile,1378,y-(ah-h)*0.28f,aw,ah,0,210);
+            constexpr float aw=560, ah=aw*art::tileHeight/art::tileWidth;
+            m.art->draw(c,game->art,art::Kind::tile,1300,y-(ah-h)*0.12f,aw,ah,0,235);
         }
-        if(state==art::State::loading)shimmer(c,m,684,y,1140,h,0);
+        if(state==art::State::loading)shimmer(c,m,700,y+40,1150,h-80,0);
     }
-    // A left-to-right navy scrim keeps title and CTA readable over every downloaded cover.
-    for(unsigned col=0;col<1160;col+=8) {
-        const float fade=col<580?1.0f:1-(col-580)/580.0f;
-        c.roundRect(x+col,y,8,h,0,shell,alphaOf(0.96f*fade));
+    // Left fade built once: a 1-pixel-tall alpha mask repeated down the hero.
+    static unsigned char scrim[1920];
+    static bool scrimReady=false;
+    if(!scrimReady) {
+        for(unsigned column=0;column<1920;++column) {
+            const float t=static_cast<float>(column)/1919.0f;
+            const float a=std::clamp((0.62f-t)/0.55f,0.0f,1.0f);
+            scrim[column]=static_cast<unsigned char>(0.97f*std::pow(a,0.9f)*255.0f+0.5f);
+        }
+        scrimReady=true;
     }
-    c.scrim(x,y,w,h,18,0.74f,shell,150);
+    c.coverage(0,static_cast<int>(y),1920,static_cast<unsigned>(h),scrim,0,shell,255);
+    c.scrim(x,y+h-260,w,260,0,0.0f,shell,250);
     c.setClip(saved);
-    c.roundRectStroke(x,y,w,h,18,1,violet,150);
-    label(c,Face::black,35,ix,190,PBOX_APP_NAME,face,0.015f);
-    if(m.arabic)arabicLabel(c,pboxArabicSlogan,430,171,accent);
-    drawWrapped(c,Face::black,42,ix,224,48,game.title,830,2,face);
-    char text[192];
-    std::snprintf(text,sizeof(text),"%s \xC2\xB7 %s",storeName(game.store),m.section==Section::recent?"Played on this PS4":"Your GeForce NOW library");
-    fitted(c,Face::semibold,16,ix,351,text,820,muted);
+    // Badges.
+    c.roundRect(1440,150,160,44,12,shell,210);
+    c.roundRectStroke(1440,150,160,44,12,1,accent,160);
+    labelCenter(c,Face::black,16,1520,172,"PBOX PASS",accent,0.06f);
+    c.roundRect(1612,150,196,44,12,rgb(0xFF9A1F),240);
+    labelCenter(c,Face::black,15,1710,172,"CLOUD STREAM",faceText,0.06f);
+    if(!game)return;
+    float titleSize=66;
+    while(titleSize>44&&drawWrapped(c,Face::black,titleSize,0,0,titleSize*1.02f,game->title,860,2,face,255,false)>2)titleSize-=6;
+    const float pitch=std::round(titleSize*1.02f);
+    const unsigned lines=drawWrapped(c,Face::black,titleSize,ix,196,pitch,game->title,860,2,face);
+    const float ty=196+lines*pitch+30;
+    fitted(c,Face::semibold,24,ix,ty,m.arabic?"بث مباشر بجودة عالية إلى جهازك، دون تنزيل أو انتظار.":"Stream directly to your PS4 in high quality, with no downloads.",800,face);
     const bool nextPage=m.focus>=v.count;
     const bool retry=v.state==CloudState::failed;
-    c.roundRect(ix,420,330,70,14,accent);
-    glyph(c,Glyph::cross,ix+20,455,32,faceText,accent);
+    constexpr float by=402, bw=450, bh=64;
+    c.roundRect(ix-14,by-14,bw+28,bh+28,46,accent,20);
+    c.roundRect(ix-8,by-8,bw+16,bh+16,40,accent,42);
+    c.roundRect(ix-3,by-3,bw+6,bh+6,35,accent,80);
+    c.roundRect(ix,by,bw,bh,32,accent);
+    const float cy=by+bh/2;
     if(!nextPage&&!retry) {
-        if(m.arabic)arabicLabel(c,pboxArabicDetails,ix+72,426,faceText);
-        label(c,Face::extrabold,15,ix+72,455,m.arabic?"العب الآن":"PLAY NOW",faceText);
-    } else fitted(c,Face::extrabold,17,ix+72,455,retry?"Retry catalog page":v.state==CloudState::loading?"Loading next page":"Load next page",238,faceText);
-    std::snprintf(text,sizeof(text),"%u / %u \xC2\xB7 %s",selected+1,v.count,storeName(game.store));
-    labelRight(c,Face::mono,13,1818,491,text,face,0.04f);
+        // Play triangle, then the two scripts in separate draw calls (the shaper reverses a whole mixed run).
+        for(unsigned r=0;r<28;++r) {
+            const float t=1-std::abs(static_cast<float>(r)-13.5f)/14.0f;
+            c.rectangle(static_cast<unsigned>(ix+50),static_cast<unsigned>(cy-14+r),static_cast<unsigned>(24*t+0.5f),1,faceText);
+        }
+        const float tx=ix+103, tw=textWidth(Face::black,24,"PLAY NOW",0.02f);
+        label(c,Face::black,24,tx,cy,"PLAY NOW",faceText,0.02f);
+        c.roundRect(tx+tw+14,cy-14,2,28,0,faceText,170);
+        label(c,Face::black,24,tx+tw+30,cy,"العب الآن",faceText);
+    } else fitted(c,Face::extrabold,19,ix+40,cy,retry?"Retry catalog page":v.state==CloudState::loading?"Loading next page":"Load next page",360,faceText);
+    for(unsigned i=0;i<3;++i)
+        c.roundRect(874+i*62.0f,523,44,5,2.5f,i==0?accent:face,i==0?255:80);
 }
 void collectionHeading(Canvas& c, const Model& m, const CloudView& v) {
+    (void)v;
     const bool recent=m.section==Section::recent;
-    const auto& mask=recent?pboxArabicRecent:pboxArabicLibrary;
-    if(m.arabic)arabicLabel(c,mask,96,493,face);
-    char text[160];
-    if(recent)std::snprintf(text,sizeof(text),"RECENTLY PLAYED  /  %u games",v.count);
-    else if(v.page||v.hasNext)std::snprintf(text,sizeof(text),"YOUR LIBRARY  /  %u games  /  page %u",v.count,v.page+1);
-    else std::snprintf(text,sizeof(text),"YOUR LIBRARY  /  %u games",v.count);
-    const float headingX=96+(m.arabic?mask.width+24:0);
-    if(recent)fitted(c,Face::mono,14,headingX,514,text,850,muted,0.02f);
-    else {
-        const char* heading=m.arabic?"المفضلة":"MY FAVORITES";
-        label(c,Face::black,24,96,520,heading,face);
-        fitted(c,Face::mono,14,96+textWidth(Face::black,24,heading)+24,520,text,650,muted,0.02f);
-        searchField(c,1378,485,440,storeCatalogText(m,text,sizeof(text)),false);
-    }
+    const char* en=recent?"RECENTLY PLAYED":"MY FAVORITES";
+    const char* ar=recent?"الأخيرة":"مفضلاتي";
+    constexpr float y=573;
+    bilingualHeading(c,49,y,en,ar,28);
+    const float capW=textWidth(Face::black,13,"R1",0.04f)+20;
+    keycap(c,1874,y,"R1");
+    const float allW=textWidth(Face::semibold,24,"الكل");
+    label(c,Face::semibold,24,1874-capW-14-allW,y,"الكل",face);
+    keycap(c,1874-capW-14-allW-14,y,"L1");
 }
 
 const Hint closeAppHint{Glyph::circle,"Close app"};
@@ -726,7 +792,7 @@ void libraryScreen(Canvas& c, const Model& m) {
     const auto& v=m.library;
     const bool hasGames=m.screen==Screen::grid&&v.count;
     const unsigned focus=hasGames?std::min(m.focus,v.count-1):0;
-    screenBase(c,rgb(0x102B52));
+    screenBase(c,rgb(0x0A1A06));
     pageLayer(c,m);
     char body[256];
     const Message msg=hasGames?Message{}:catalogMessage(m,body,sizeof(body));
@@ -736,8 +802,8 @@ void libraryScreen(Canvas& c, const Model& m) {
         landscapeGrid(c,m,v);
         if(v.state==CloudState::failed) {
             char error[256];std::snprintf(error,sizeof(error),"Couldn\xE2\x80\x99t load that page \xC2\xB7 %s",v.message);
-            panel(c,96,910,1728,34,10,true);
-            fitted(c,Face::semibold,15,114,927,error,1692,coral);
+            panel(c,96,848,1728,34,10,true);
+            fitted(c,Face::semibold,15,114,865,error,1692,coral);
         }
     } else {
         if(m.arabic)arabicLabel(c,pboxArabicLibrary,96,147,accent);
@@ -751,7 +817,7 @@ void recentScreen(Canvas& c, const Model& m) {
     const auto& v=m.recent;
     const bool hasGames=m.screen==Screen::grid&&v.count;
     const unsigned focus=hasGames?std::min(m.focus,v.count-1):0;
-    screenBase(c,rgb(0x102B52));
+    screenBase(c,rgb(0x0A1A06));
     pageLayer(c,m);
     if(hasGames) {
         featuredHero(c,m,v,focus);
@@ -770,6 +836,8 @@ void recentScreen(Canvas& c, const Model& m) {
     chrome(c,m,"Recent",true,left,2,right,hasGames?1:0);
 }
 void storeStrip(Canvas& c, const CloudView& v, unsigned focus) {
+    if(!v.count)return;
+    focus=std::min(focus,v.count-1);
     const Game& game=v.games[focus];
     const float x=96, y=820, w=1728, h=96, cy=y+h/2;
     panel(c,x,y,w,h,32,true);
@@ -861,6 +929,7 @@ void factRow(Canvas& c, float x, float cy, float w, string_view key, string_view
 }
 void detail(Canvas& c, const Model& m) {
     const auto& cv=catalogFor(m.section,m.session,m.library,m.recent);
+    if(!cv.count)return;
     const unsigned focus=std::min(m.focus,cv.count-1);
     const Game& game=cv.games[focus];
     detailBackground(c,m,&game);
@@ -1327,42 +1396,6 @@ void accountPane(Canvas& c, const Model& m) {
     rowFrame(c,m,rowsX,y,rowsW,84,false);
     rowText(c,rowsX,y,84,"Your password stays with NVIDIA",PBOX_APP_NAME " never asks for it. Sign-in happens on NVIDIA\xE2\x80\x99s site with a one-time code from this PS4.",muted,false,face,1200);
 }
-void aboutPane(Canvas& c, const Model& m) {
-    float y=rowsTop;
-    rowFrame(c,m,rowsX,y,rowsW,84,false);
-    rowText(c,rowsX,y,84,"Version",PBOX_APP_NAME " for PS4");
-    infoValue(c,rowsX+rowsW-22,y+42,OPENNOW_VERSION,face);
-    y+=88;
-    rowFrame(c,m,rowsX,y,rowsW,112,false);
-    label(c,Face::black,21,rowsX+22,y+30,"Based on OpenNOW-PS4 (GPL-3.0)",face);
-    label(c,Face::extrabold,18,rowsX+22,y+60,PBOX_APP_CREDIT,accent);
-    label(c,Face::mono,14,rowsX+22,y+88,"Private fork modified " PBOX_CHANGE_DATE,violet);
-    y+=116;
-#ifdef OPENNOW_PS4
-    const float h=208;
-    rowFrame(c,m,rowsX,y,rowsW,h,false);
-    label(c,Face::black,21,rowsX+22,y+32,"Credits & licenses",face);
-    drawWrapped(c,Face::semibold,16,rowsX+22,y+52,24,"PS4 port by iHaiDeeZ. Original PS5 port by Portablelle, with zortos293 and Brozz-bot (OpenNOW-PS5). "
-        "OpenNOW by zortos293, Kief5555, Jayian1890, zaloguj12 and the Open Cloud Gaming contributors; OpenNOW-Switch by zortos293 and Blade-Punisher. "
-        "Built on ps4-kit with Mesa RADV, FFmpeg, libpeer, mbedTLS, libsrtp, usrsctp and Opus. Fonts: Nunito and IBM Plex Mono (SIL OFL 1.1). "
-        "stb_truetype and stb_image (public domain / MIT). Full notices ship with the app in THIRD_PARTY_NOTICES.",rowsW-44,6,muted);
-#else
-    const float h=136;
-    rowFrame(c,m,rowsX,y,rowsW,h,false);
-    label(c,Face::black,21,rowsX+22,y+32,"Credits & licenses",face);
-    drawWrapped(c,Face::semibold,16,rowsX+22,y+52,24,"Built on OpenNOW and OpenNOW-Switch by Open Cloud Gaming. Fonts: Nunito and IBM Plex Mono (SIL OFL 1.1). stb_truetype and stb_image (public domain / MIT). Full notices ship with the app in THIRD_PARTY_NOTICES.",rowsW-44,3,muted);
-#endif
-    y+=h+4;
-    rowFrame(c,m,rowsX,y,rowsW,136,false);
-    label(c,Face::black,21,rowsX+22,y+32,"GPLv3-or-later / no warranty",face);
-    drawWrapped(c,Face::semibold,16,rowsX+22,y+52,24,"You may redistribute and modify this program under GNU GPL version 3 or any later version. "
-        "This program comes with ABSOLUTELY NO WARRANTY. PS4 copies: /app0/LICENSE and /app0/THIRD_PARTY_NOTICES.md. "
-        "Source copies: LICENSE and THIRD_PARTY_NOTICES.md in the repository root.",rowsW-44,3,muted);
-    y+=140;
-    rowFrame(c,m,rowsX,y,rowsW,84,false);
-    rowText(c,rowsX,y,84,"Unofficial client","Not affiliated with NVIDIA or Sony. GeForce NOW is a trademark of NVIDIA.");
-}
-
 void languagePane(Canvas& c, const Model& m) {
     const float y=rowsTop; const float rx=rowsX+rowsW-22;
     rowFrame(c,m,rowsX,y,rowsW,96,m.settingsContent&&m.settingsRow==0);
@@ -1419,13 +1452,24 @@ void paneIcon(Canvas& c, SettingsPane pane, float x, float cy) {
         break;
     }
     case SettingsPane::account: c.disc(cx,cy-3.5f,4,faceText);c.roundRect(cx-7,cy+2,14,7,3.5f,faceText);break;
-    case SettingsPane::about: labelCenter(c,Face::black,18,cx,cy,"i",faceText);break;
     case SettingsPane::network: c.ring(cx,cy,10,2,faceText);c.line(cx-10,cy,cx+10,cy,2,faceText);c.line(cx,cy-10,cx,cy+10,2,faceText);break;
+    case SettingsPane::language: labelCenter(c,Face::black,18,cx,cy,"A",faceText);break;
     }
 }
 const char* paneName(SettingsPane pane) {
-    constexpr const char* names[]={"Streaming","Display & audio","Input & controllers","Cover art & cache","Account","About","Network","Language"};
-    return names[static_cast<unsigned>(pane)];
+    // SettingsPane still reserves the legacy About enum value in tv_ui.hpp.
+    // Keep the remaining labels aligned with that enum while omitting About.
+    switch(pane) {
+    case SettingsPane::stream: return "Streaming";
+    case SettingsPane::display: return "Display & audio";
+    case SettingsPane::controller: return "Input & controllers";
+    case SettingsPane::cache: return "Cover art & cache";
+    case SettingsPane::account: return "Account";
+    case SettingsPane::about: return "";
+    case SettingsPane::network: return "Network";
+    case SettingsPane::language: return "Language";
+    }
+    return "";
 }
 bool settingsDialog(const Model& m) {return m.edit.open()||m.confirmClear||m.confirmFixed||m.confirmSignOut;}
 void settingsSidebar(Canvas& c, const Model& m) {
@@ -1435,9 +1479,11 @@ void settingsSidebar(Canvas& c, const Model& m) {
     if(!m.settingsContent&&!settingsDialog(m))focusFrame(c,119,activeY-25,314,50,25);
     for(unsigned i=0;i<settingsPanes;++i) {
         const auto pane=static_cast<SettingsPane>(i);
+        const char* name=paneName(pane);
+        if(!*name)continue;
         const float cy=navTop+i*navStep;
         paneIcon(c,pane,135,cy);
-        fitted(c,Face::black,19,181,cy,tr(m,paneName(pane)),236,mix(face,faceText,std::clamp(1-std::abs(activeY-cy)/54,0.0f,1.0f)));
+        fitted(c,Face::black,19,181,cy,tr(m,name),236,mix(face,faceText,std::clamp(1-std::abs(activeY-cy)/54,0.0f,1.0f)));
     }
 }
 
@@ -1720,7 +1766,6 @@ void settings(Canvas& c, const Model& m) {
     case SettingsPane::controller: controllerPane(c,m);break;
     case SettingsPane::cache: cachePane(c,m);break;
     case SettingsPane::account: accountPane(c,m);break;
-    case SettingsPane::about: aboutPane(c,m);break;
     case SettingsPane::network: networkPane(c,m);break;
     case SettingsPane::language: languagePane(c,m);break;
     }
@@ -2189,9 +2234,8 @@ unsigned settingsRows(SettingsPane pane) noexcept {
     case SettingsPane::account: return 1;
 #ifdef OPENNOW_PS4
     case SettingsPane::display: return 1;   // Draw the screen with the GPU
-    case SettingsPane::about: return 0;
 #else
-    case SettingsPane::display: case SettingsPane::about: return 0;
+    case SettingsPane::display: return 0;
 #endif
     }
     return 0;
