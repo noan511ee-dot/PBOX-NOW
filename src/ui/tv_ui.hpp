@@ -18,9 +18,9 @@ enum class Screen {
     signIn, catalogLoading, catalogEmpty, catalogError, grid, search, detail, settings,
     launching, connecting, cleanupFailed, streamEnded, launchFailed, keyboard
 };
-enum class SettingsPane { stream, display, controller, cache, account, about, network, language };
+enum class SettingsPane { stream, display, controller, cache, account, network, language };
 constexpr unsigned gridColumns(Section section) noexcept {return section==Section::library||section==Section::recent?7:10;}
-constexpr unsigned settingsPanes=8;
+constexpr unsigned settingsPanes=7;
 
 struct HomeTile {
     enum class Stage { hidden, working, done };

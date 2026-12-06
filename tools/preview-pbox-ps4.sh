@@ -18,7 +18,7 @@ ${CXX:-c++} -std=c++20 -O2 -ffunction-sections -fdata-sections \
     src/cloud.cpp src/gfn.cpp src/forwarder/launch_args.cpp tests/preview_stubs.cpp \
     tests/pbox_ps4_preview_stubs.cpp tests/host_entropy.cpp src/random.cpp \
     "$B/qrcode.o" "$B/cjson.o" "$B/paths.o" -pthread -o "$B/preview"
-for scene in signin-idle library settings-about; do
+for scene in signin-idle library library-ar settings-language; do
     OPENNOW_PREVIEW_SCENE="$scene" "$B/preview"
     python3 - "$scene" <<'PY'
 import sys

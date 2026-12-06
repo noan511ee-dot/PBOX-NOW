@@ -1462,7 +1462,7 @@ bool draw(ps5::demo::Canvas& c) noexcept {
 #ifdef OPENNOW_PS4
     opennow::ps4gpu::setLayer(opennow::ps4gpu::Layer::screen);canvasLayer=0;shownLayer=-1;
 #endif
-    opennow::ui::render(c,{screen,shownSection,v,cv,lv,rv,defaults,launch,choices,choiceCount,detailChoice,
+    opennow::ui::Model model{screen,shownSection,v,cv,lv,rv,defaults,launch,choices,choiceCount,detailChoice,
         browserFor(shownSection).focus,searchInput,shownSearch,output,streaming,settingsPane,settingsContent,settingsRow,confirmSignOut,
         settings,artCache,++artFrame,keyboard,inputReady,draft,caps,acceptSettings(draft),adjusted,numberEdit,
         numberEdit.open()&&acceptSettings(opennow::ui::applyEdit(numberEdit,draft)),disk,artworkWanted,confirmClear,proposal,confirmFixed,audio,detailAction,tile,&uiMotion,&network
@@ -1470,14 +1470,22 @@ bool draw(ps5::demo::Canvas& c) noexcept {
         ,perfLogWanted,endShortcut,shortcutRecording,shortcutNote,streamNote,unplayable,videoStatsWanted,gpuDrawWanted,
         opennow::ps4gpu::status()
 #endif
-        ,languageArabic
-        });
+        ,languageArabic};
+    // The host preview omits the PS4-only tail of this aggregate, so assign the
+    // language field explicitly instead of relying on its position.
+    model.arabic=languageArabic;
+    opennow::ui::render(c,model);
     return true;
 }
 #ifdef OPENNOW_HOST_PREVIEW
 bool previewFetch(void*,const char* url,unsigned char* buffer,std::size_t capacity,std::size_t& size,const std::atomic_bool&) noexcept {
     size=0;
-    const char* apps=std::strstr(url,"/apps/");
+    // The art cache appends ";f=jpg;w=..." to request a size; the host preview
+    // stores one local copy per artwork, so strip those parameters first.
+    char clean[512];
+    std::snprintf(clean,sizeof(clean),"%s",url);
+    if(char* parameters=std::strchr(clean,';'))*parameters=0;
+    const char* apps=std::strstr(clean,"/apps/");
     if(!apps)return false;
     char name[256];
     const int prefix=std::snprintf(name,sizeof(name),"build/preview-art/");
@@ -1585,11 +1593,11 @@ int main(int argc,char** argv) {
         section=Section::settings;
         publishedSettings.saved=true;
         if(name=="settings-stream"){settingsContent=true;settingsRow=0;}
+        if(name=="settings-language"){settingsPane=SettingsPane::language;settingsContent=true;}
         if(name.rfind("settings-display",0)==0)settingsPane=SettingsPane::display;
         if(name=="settings-display-negotiated")publishedAudio={2,2,2,false};
         if(name=="settings-account"||name=="settings-signout"){settingsPane=SettingsPane::account;settingsContent=true;}
         if(name=="settings-signout")confirmSignOut=true;
-        if(name=="settings-about")settingsPane=SettingsPane::about;
         if(name=="settings-network"||name=="settings-network-error") {
             settingsPane=SettingsPane::network;settingsContent=true;
             publishedNetwork.count=2;
@@ -1643,6 +1651,9 @@ int main(int argc,char** argv) {
         publishedCloud.state=CloudState::failed;publishedCloud.launchError=true;
         std::snprintf(publishedCloud.message,sizeof(publishedCloud.message),"INTERNAL_ERROR_STATUS (statusCode 4, preview fixture)");
     }
+    // RTL fixture: the same dashboard with the saved Arabic language, so the
+    // header, headings and buttons can be checked against the reference image.
+    if(name=="library-ar"||name=="settings-ar")languageArabic=true;
     browsers[0].revision=publishedLibrary.revision;browsers[1].revision=publishedCloud.revision;browsers[2].revision=publishedRecent.revision;
     static opennow::art::Cache cache(previewFetch,nullptr,"build/preview-cache");
     artCache=&cache;
