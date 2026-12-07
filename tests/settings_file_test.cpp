@@ -14,6 +14,27 @@ using namespace opennow;
 namespace {
 using Bytes=std::vector<unsigned char>;
 
+#ifdef __linux__
+int notificationFd=-1;
+void drainNotifications() {
+    if(notificationFd<0)return;
+    alignas(inotify_event) char events[16384];
+    for(;;) {
+        const auto size=::read(notificationFd,events,sizeof(events));
+        if(size<0){assert(errno==EAGAIN);break;}
+        assert(size>0);
+        for(std::size_t offset=0;offset<static_cast<std::size_t>(size);) {
+            const auto* event=reinterpret_cast<const inotify_event*>(events+offset);
+            assert(!(event->mask&IN_Q_OVERFLOW));
+            assert(!event->len||std::strcmp(event->name,"account.bin")!=0);
+            offset+=sizeof(inotify_event)+event->len;
+        }
+    }
+}
+#else
+void drainNotifications() {}
+#endif
+
 void writeRaw(const std::string& path,const Bytes& bytes) {
     FILE* file=std::fopen(path.c_str(),"wb");
     assert(file);
@@ -114,6 +135,10 @@ void assertCorrupt(const std::string& path,const Bytes& bytes) {
     settingsFile::Saved saved{true,settingsFor(StreamProfile::native_hdr120),false};
     assert(settingsFile::load(path.c_str(),saved)==settingsFile::Status::corrupt);
     assertDefault(saved);
+    // The exhaustive matrix below generates more events than the default
+    // fs.inotify.max_queued_events (16384); drain after each operation so a
+    // lost-event overflow cannot hide an account.bin access.
+    drainNotifications();
 }
 
 void assertRoundtrip(const std::string& path,const settingsFile::Saved& expected) {
@@ -127,6 +152,7 @@ void assertRoundtrip(const std::string& path,const settingsFile::Saved& expected
     struct stat info{};
     assert(::stat(path.c_str(),&info)==0&&(info.st_mode&0777)==0600&&info.st_size==208);
     assert(::lstat((path+".tmp").c_str(),&info)==-1&&errno==ENOENT);
+    drainNotifications();
 }
 }
 
@@ -137,9 +163,9 @@ int main() {
     const std::string account=std::string(root)+"/account.bin";
     writeRaw(account,{'t','o','k','e','n'});
 #ifdef __linux__
-    const int notifications=::inotify_init1(IN_NONBLOCK|IN_CLOEXEC);
-    assert(notifications>=0);
-    const int watch=::inotify_add_watch(notifications,root,IN_ALL_EVENTS);
+    notificationFd=::inotify_init1(IN_NONBLOCK|IN_CLOEXEC);
+    assert(notificationFd>=0);
+    const int watch=::inotify_add_watch(notificationFd,root,IN_ALL_EVENTS);
     assert(watch>=0);
 #endif
 
@@ -390,20 +416,10 @@ int main() {
     assert(::rmdir(path.c_str())==0);
 
 #ifdef __linux__
-    alignas(inotify_event) char events[16384];
-    for(;;) {
-        const auto size=::read(notifications,events,sizeof(events));
-        if(size<0){assert(errno==EAGAIN);break;}
-        assert(size>0);
-        for(std::size_t offset=0;offset<static_cast<std::size_t>(size);) {
-            const auto* event=reinterpret_cast<const inotify_event*>(events+offset);
-            assert(!(event->mask&IN_Q_OVERFLOW));
-            assert(!event->len||std::strcmp(event->name,"account.bin")!=0);
-            offset+=sizeof(inotify_event)+event->len;
-        }
-    }
-    assert(::inotify_rm_watch(notifications,watch)==0);
-    assert(::close(notifications)==0);
+    drainNotifications();
+    assert(::inotify_rm_watch(notificationFd,watch)==0);
+    assert(::close(notificationFd)==0);
+    notificationFd=-1;
 #endif
     assert(readRaw(account)==Bytes({'t','o','k','e','n'}));
     assert(::unlink(account.c_str())==0);

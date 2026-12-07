@@ -3,7 +3,7 @@
 #include "../app_storage.h"
 #include <cstring>
 #include <curl/curl.h>
-#ifdef OPENNOW_PS5
+#if defined(OPENNOW_PS5) || defined(OPENNOW_PS4)
 #include "../platform/console_curl.h"
 #endif
 
@@ -51,7 +51,7 @@ bool httpsFetch(void*,const char* url,unsigned char* buffer,std::size_t capacity
     curl_easy_setopt(easy,CURLOPT_XFERINFODATA,&transfer);
     curl_easy_setopt(easy,CURLOPT_SSL_VERIFYPEER,1L);
     curl_easy_setopt(easy,CURLOPT_SSL_VERIFYHOST,2L);
-#ifdef OPENNOW_PS5
+#if defined(OPENNOW_PS5) || defined(OPENNOW_PS4)
     console_curl_setup(easy);
     curl_easy_setopt(easy,CURLOPT_CAINFO,OPENNOW_CACERT_PATH);
 #endif

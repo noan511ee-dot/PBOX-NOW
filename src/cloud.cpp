@@ -321,8 +321,12 @@ bool artworkUrl(const char* url) noexcept {
 }
 bool parseCatalog(const Response& r,CloudView& out,char* cursor,std::size_t capacity,bool ownedOnly) noexcept {
     Json j(r);const auto* apps=obj(obj(j.p,"data"),"apps");const auto* items=obj(apps,"items");const auto* page=obj(apps,"pageInfo");
-    if(r.status!=200||!cJSON_IsArray(items)||cJSON_GetArraySize(items)>60||!cJSON_IsBool(obj(page,"hasNextPage"))||cJSON_GetArraySize(obj(j.p,"errors")))return false;
-    CloudView parsed;parsed.state=CloudState::catalog;parsed.hasNext=cJSON_IsTrue(obj(page,"hasNextPage"));
+    if(r.status!=200||!cJSON_IsArray(items)||cJSON_GetArraySize(items)>static_cast<int>(catalogMaxGames)||!cJSON_IsBool(obj(page,"hasNextPage"))||cJSON_GetArraySize(obj(j.p,"errors")))return false;
+    // A full CloudView is ~2 MB; keep the scratch page off the worker's stack.
+    static thread_local std::unique_ptr<CloudView> scratch;
+    if(!scratch)scratch=std::make_unique<CloudView>();
+    CloudView& parsed=*scratch;
+    parsed.clear();parsed.generation=out.generation+1;parsed.state=CloudState::catalog;parsed.hasNext=cJSON_IsTrue(obj(page,"hasNextPage"));
     if(parsed.hasNext&&(!*str(page,"endCursor")||!std::strcmp(cursor,str(page,"endCursor"))))return false;
     if(!put(cursor,capacity,str(page,"endCursor")))return false;
     const cJSON* app; cJSON_ArrayForEach(app,items) {
@@ -330,7 +334,7 @@ bool parseCatalog(const Response& r,CloudView& out,char* cursor,std::size_t capa
         pickArtwork(art,sizeof(art),obj(app,"images"),{"GAME_BOX_ART","KEY_ART","HERO_IMAGE","TV_BANNER"});
         pickArtwork(hero,sizeof(hero),obj(app,"images"),{"HERO_IMAGE","TV_BANNER","KEY_ART"});
         const cJSON* variant;cJSON_ArrayForEach(variant,obj(app,"variants")) {
-            if(parsed.count==60)break;
+            if(parsed.count==catalogMaxGames)break;
             const bool owned=ownedLibraryStatus(str(obj(obj(variant,"gfn"),"library"),"status"));
             if(ownedOnly&&!owned)continue;
             auto& game=parsed.games[parsed.count];
@@ -354,7 +358,7 @@ void Cloud::reset() noexcept {
     secureErase(remoteIds_,sizeof(remoteIds_));
     secureErase(linkedStores_,sizeof(linkedStores_));linkedStoreCount_=0;linkedStoresKnown_=false;
     const unsigned revision=view_.revision,libraryRevision=library_.revision;
-    view_={};library_={};view_.revision=revision;library_.revision=libraryRevision;
+    view_.clear();library_.clear();view_.revision=revision;library_.revision=libraryRevision;
     base_[0]=allocationBase_[0]=vpc_[0]=search_[0]=0;
     network_.endpoint[0]=network_.server[0]=network_.error[0]=0;
     for(auto& cursor:browseCursors_)cursor[0]=0;
@@ -393,9 +397,9 @@ bool Cloud::refreshRegions(const char* jwt,const char* device) noexcept {
     allocationBase_[0]=0;
     // Settings refresh reports errors only in network_, preserving catalog and
     // launch errors, selection, pagination and messages.
-    CloudView status;
-    if(!connect(jwt,device,status,true))return false;
-    return allocationEndpoint(jwt,device,status);
+    auto status=std::make_unique<CloudView>();
+    if(!connect(jwt,device,*status,true))return false;
+    return allocationEndpoint(jwt,device,*status);
 }
 bool Cloud::connect(const char* jwt,const char* device,CloudView& target,bool refresh) noexcept {
     const auto failTarget=[&](const char* text){network_.endpoint[0]=0;copy(network_.error,text);target.state=CloudState::failed;std::snprintf(target.message,sizeof(target.message),"%s",text);return false;};
@@ -461,7 +465,7 @@ void Cloud::load(const char* jwt,const char* device,const char* search,bool next
     for(unsigned i=1;i<catalogMaxPages;++i)browseCursors_[i][0]=0;
     const Game current=view_.current;
     const unsigned revision=view_.revision;
-    view_={};view_.current=current;view_.revision=revision;
+    view_.clear();view_.current=current;view_.revision=revision;
     loadPage(CatalogSource::browse,0,jwt,device);
 }
 void Cloud::loadPage(CatalogSource source,unsigned page,const char* jwt,const char* device,int direction) noexcept {

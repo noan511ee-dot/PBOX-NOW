@@ -7,8 +7,10 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
-#ifdef OPENNOW_PS5
+#if defined(OPENNOW_PS5) || defined(OPENNOW_PS4)
 #include "platform/console_curl.h"
+#endif
+#ifdef OPENNOW_PS5
 extern "C" void opennow_network_note(const char*);
 #endif
 namespace opennow {
@@ -127,7 +129,7 @@ Response Http::request(void* ptr,const char* method,const char* url,const char* 
     curl_easy_setopt(easy,CURLOPT_XFERINFODATA,&self);
     curl_easy_setopt(easy,CURLOPT_SSL_VERIFYPEER,1L);
     curl_easy_setopt(easy,CURLOPT_SSL_VERIFYHOST,2L);
-#ifdef OPENNOW_PS5
+#if defined(OPENNOW_PS5) || defined(OPENNOW_PS4)
     console_curl_setup(easy);
     curl_easy_setopt(easy,CURLOPT_CAINFO,OPENNOW_CACERT_PATH);
 #endif

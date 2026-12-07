@@ -333,7 +333,7 @@ bool scenarios(ps5::demo::Canvas& canvas) noexcept {
     {
         Request launched;
         press(PS5_PAD_BUTTON_CROSS);
-        assert(take(launched)==5&&launched.index==7&&launched.source==1&&launched.hasSettings);
+        assert(take(launched)==5&&launched.index==7&&launched.source==2&&launched.hasSettings);
         assert(launched.settings==opennow::settingsFor(StreamProfile::smooth));
         assert(!detailOpen&&publishedDefaults==opennow::settingsFor(StreamProfile::quality)&&draft==publishedDefaults);
         press(PS5_PAD_BUTTON_CROSS);
@@ -378,8 +378,8 @@ bool scenarios(ps5::demo::Canvas& canvas) noexcept {
     press(PS5_PAD_BUTTON_R1);
     assert(section==Section::settings&&current()==Screen::settings&&!settingsContent);
     press(PS5_PAD_BUTTON_R1);assert(section==Section::accounts);
-    press(PS5_PAD_BUTTON_CIRCLE);assert(section==Section::library);
-    press(PS5_PAD_BUTTON_R1);press(PS5_PAD_BUTTON_R1);press(PS5_PAD_BUTTON_R1);
+    press(PS5_PAD_BUTTON_CIRCLE);assert(section==Section::recent);
+    press(PS5_PAD_BUTTON_R1);press(PS5_PAD_BUTTON_R1);
     assert(section==Section::settings);
     press(PS5_PAD_BUTTON_DOWN);assert(settingsPane==SettingsPane::display);
     {
@@ -659,7 +659,7 @@ bool scenarios(ps5::demo::Canvas& canvas) noexcept {
     {
         Request request;
         press(PS5_PAD_BUTTON_CROSS);
-        assert(take(request)==5&&request.index==7&&request.source==1);
+        assert(take(request)==5&&request.index==7&&request.source==2);
         press(PS5_PAD_BUTTON_L1);press(PS5_PAD_BUTTON_TRIANGLE);
         assert(command.load()==0&&section==Section::library);
         press(PS5_PAD_BUTTON_CIRCLE);
@@ -673,7 +673,7 @@ bool scenarios(ps5::demo::Canvas& canvas) noexcept {
         press(PS5_PAD_BUTTON_RIGHT);press(PS5_PAD_BUTTON_L1);
         assert(command.load()==0&&section==Section::library);
         press(PS5_PAD_BUTTON_CROSS);
-        assert(take(request)==5&&request.index==7&&request.source==1);
+        assert(take(request)==5&&request.index==7&&request.source==2);
         press(PS5_PAD_BUTTON_SQUARE);
         assert(take()==15);
     }

@@ -122,6 +122,12 @@ struct Model {
     unsigned profileCount=0, profileSelected=0, profileMode=0, profilePinLength=0;
     unsigned profileOption=0, profileKey=0;
     const char* profileMessage="";
+    // Home (Section::recent): one continuous page of shelves. Row 0 is the hero, then
+    // Recently Played, My Favorites and the merged Library. Columns are per row.
+    const CloudView* favorites=nullptr;
+    unsigned homeRow=0;
+    unsigned homeCol[4]{};
+    bool homeReturn=false;
 };
 void render(ps5::demo::Canvas& canvas, const Model& model) noexcept;
 struct Overlay { const StreamKeyboard& keyboard; bool launcher; unsigned speed; bool inputReady; const char* server=""; const char* note=nullptr; };

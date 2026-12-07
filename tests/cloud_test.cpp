@@ -482,7 +482,7 @@ int main(){
  }
  assert(trustedCloudUrl("https://games.geforce.com/graphql"));
  for(const char* bad:{"http://games.geforce.com/graphql","https://games.geforce.com.evil.test/graphql","https://evil.test/@games.geforce.com/","https://geforce.com@evil.test/","https://games.geforce.com:443/"})assert(!trustedCloudUrl(bad));
- CloudView view;char cursor[128]{};
+ static CloudView view;char cursor[128]{};
  assert(!parseCatalog(response(R"({"data":{"apps":{"items":[]}}})"),view,cursor,sizeof(cursor)));
  assert(!parseCatalog(response(R"({"data":{"apps":{"pageInfo":{"hasNextPage":true,"endCursor":""},"items":[]}}})"),view,cursor,sizeof(cursor)));
  Mock m;Cloud c(request,&m);c.load("fixture-jwt","fixture-device","Fixture");assert(c.view().count==2);assert(!std::strcmp(c.view().games[0].store,"XBOX"));
@@ -665,7 +665,7 @@ int main(){
   for(const char* status:{"MANUAL","PLATFORM_SYNC","IN_LIBRARY"})assert(ownedLibraryStatus(status));
   for(const char* status:{"NOT_OWNED","","UNKNOWN","manual"})assert(!ownedLibraryStatus(status));
   assert(!ownedLibraryStatus(nullptr));
-  CloudView parsed;char next[128]{};
+  static CloudView parsed;char next[128]{};
   const char* mixed=R"({"data":{"apps":{"pageInfo":{"hasNextPage":false,"endCursor":""},"items":[
    {"title":"Owned","images":{"GAME_BOX_ART":"https://img.nvidiagrid.net/apps/1/ZZ/GAME_BOX_ART_01_a.jpg","KEY_ART":"https://img.nvidiagrid.net/apps/1/ZZ/KEY_ART_01_b.jpg","HERO_IMAGE":"https://img.nvidiagrid.net/apps/1/ZZ/HERO_IMAGE_01_c.jpg"},
     "variants":[{"id":"11","appStore":"STEAM","gfn":{"library":{"status":"PLATFORM_SYNC"}}},{"id":"12","appStore":"EPIC","gfn":{"library":{"status":"NOT_OWNED"}}},{"id":"13","appStore":"XBOX"}]},

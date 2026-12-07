@@ -3,22 +3,30 @@
 #include "gfn.hpp"
 #include "region.hpp"
 #include "stream/stream_settings.hpp"
+#include <cstring>
+#include <memory>
 struct cJSON;
 namespace opennow {
 using TrustEndpoint=bool(*)(void*,const char*);
-struct Game { char id[96]{}, title[160]{}, store[48]{}, art[160]{}, hero[160]{}; bool owned=false,supportsPersistence=false; };
+struct Game { char id[96]{}, title[160]{}, store[48]{}, art[160]{}, hero[160]{}; bool owned=false,supportsPersistence=false,favorite=false; };
 enum class CloudState { idle, loading, catalog, starting, queued, ready, failed };
 enum class CatalogSource { browse, library };
 enum class RecoveryResult { none, pending, conflict, failed };
 constexpr unsigned catalogPageSize=24;
 constexpr unsigned catalogMaxPages=128;
+// One merged list holds every fetched page: 128 pages x 24 games. This removes the
+// old 25-game ceiling without ever dropping a page the server offered.
+constexpr unsigned catalogMaxGames=catalogPageSize*catalogMaxPages;
 constexpr unsigned emptyPageSkips=12;
 enum class SignalingSource { none, explicitUrl, streamConnection, alternateConnection, sessionControl };
 struct CloudView {
     CloudState state=CloudState::idle;
-    Game games[60]{};
+    Game games[catalogMaxGames]{};
     unsigned count=0, selected=0;
     unsigned revision=0;
+    // Changes whenever the game array is replaced; the UI uses it to avoid copying
+    // a 2 MB catalog on every frame. revision keeps its pagination meaning.
+    unsigned generation=0;
     unsigned page=0;
     int queuePosition=-1;
     int setupStep=-1;
@@ -27,6 +35,16 @@ struct CloudView {
     bool sessionConflict=false;
     Game current{};
     char message[192]{};
+    // CloudView is ~2 MB. Assigning CloudView{} would put a full temporary on the
+    // stack (the PS4 worker has 2 MB), so reset in place instead.
+    void clear() noexcept {
+        const unsigned next=generation+1;
+        std::memset(static_cast<void*>(this),0,sizeof(*this));
+        state=CloudState::idle;
+        generation=next;
+        queuePosition=-1;
+        setupStep=-1;
+    }
 };
 struct Session {
     char id[128]{}, signaling[1024]{}, mediaIp[128]{};
@@ -92,7 +110,13 @@ private:
     char answeredAds_[8][96]{};unsigned adsAnswered_=0;
     const char* lastJwt_=nullptr;const char* lastDevice_=nullptr;
     TrustEndpoint trust_;
-    CloudView view_{},library_{};Session session_{};
+    // Two full catalogs are ~4 MB; keep them off the stack (the PS4 worker and host
+    // tests both construct Cloud objects in ordinary frames).
+    struct Catalogs { CloudView view, library; };
+    std::unique_ptr<Catalogs> catalogs_{std::make_unique<Catalogs>()};
+    CloudView& view_=catalogs_->view;
+    CloudView& library_=catalogs_->library;
+    Session session_{};
     NetworkView network_{};
     StreamSettings allocationSettings_{};
     char base_[512]{},vpc_[128]{},search_[128]{};

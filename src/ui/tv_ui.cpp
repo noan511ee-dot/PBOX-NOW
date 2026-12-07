@@ -809,28 +809,119 @@ void libraryScreen(Canvas& c, const Model& m) {
     }
     catalogChrome(c,m,"Library",v,hasGames,msg);
 }
-// Games launched from this app on this PS4, newest first (main.cpp keeps and saves the list).
-void recentScreen(Canvas& c, const Model& m) {
-    const auto& v=m.recent;
-    const bool hasGames=m.screen==Screen::grid&&v.count;
-    const unsigned focus=hasGames?std::min(m.focus,v.count-1):0;
+// Home: one page, four focusable rows. The hero (row 0) is the selected Recently
+// Played game; below it sit Recently Played, My Favorites and the merged Library.
+// This replaces the old single-grid Recent screen, which is why it opens first.
+void homeHeart(Canvas& c,float x,float y,Color color) {
+    c.disc(x-4,y-3,5,color);c.disc(x+4,y-3,5,color);
+    c.triangle(static_cast<unsigned>(std::lround(x)),static_cast<unsigned>(std::lround(y-1)),9,11,color);
+}
+void homeCard(Canvas& c,const Model& m,const Game& game,float x,float y,bool focused) {
+    constexpr float w=236,h=132;
+    c.roundRect(x,y,w,h,14,storeInfo(game.store).color);
+    art::State state=art::State::missing;
+    if(m.art&&*game.art)state=m.art->want(game.art,art::Kind::tile,m.frame);
+    const Clip saved=c.clip();
+    c.setClip(x,y,w,h);
+    if(state==art::State::ready&&m.art) {
+        const float artH=w*art::tileHeight/art::tileWidth;
+        m.art->draw(c,game.art,art::Kind::tile,x,y-(artH-h)*0.1f,w,artH,14,255);
+    } else {
+        if(state==art::State::loading)shimmer(c,m,x,y,w,h,14);
+        drawWrapped(c,Face::black,15,x+12,y+18,20,game.title,w-24,2,face);
+    }
+    c.scrim(x,y+h-44,w,44,0,0.0f,black,225);
+    fitted(c,Face::extrabold,13,x+11,y+h-17,game.title,w-52,face);
+    storeMark(c,x+w-19,y+h-19,18,game.store);
+    if(game.favorite)homeHeart(c,x+w-14,y+14,accent);
+    c.setClip(saved);
+    c.roundRectStroke(x,y,w,h,14,focused?3:1,focused?accent:face,focused?255:35);
+    if(focused) {
+        c.roundRectStroke(x-3,y-3,w+6,h+6,17,3,accent,150);
+        c.roundRectStroke(x-7,y-7,w+14,h+14,21,4,accent,70);
+    }
+}
+void homeHero(Canvas& c,const Model& m,const Game* game,bool focused) {
+    constexpr float h=430;
+    c.rectangle(0,0,1920,h,shell);
+    const Clip saved=c.clip();
+    c.setClip(0,0,1920,h);
+    if(game&&m.art&&*game->hero&&wantHero(m,game)) {
+        m.art->draw(c,game->hero,art::Kind::hero,0,-70,1920,1080,0,255);
+    } else if(game&&m.art&&*game->art) {
+        const auto state=m.art->want(game->art,art::Kind::tile,m.frame);
+        if(state==art::State::ready) {
+            constexpr float aw=520,ah=aw*art::tileHeight/art::tileWidth;
+            m.art->draw(c,game->art,art::Kind::tile,1340,-40,aw,ah,0,220);
+        }
+        if(state==art::State::loading)shimmer(c,m,1300,30,520,h-60,0);
+    }
+    c.scrim(0,0,1180,h,0,0.0f,shell,232);
+    c.scrim(0,h-140,1920,140,0,0.0f,shell,220);
+    c.setClip(saved);
+    eyebrow(c,64,132,m.arabic?"مميزة":"FEATURED",accent,16);
+    if(!game) {
+        fitted(c,Face::black,58,64,190,m.arabic?"مرحبًا بك في PBOX-NOW":"Welcome to PBOX-NOW",1180,face);
+        drawWrapped(c,Face::semibold,24,64,290,34,m.arabic?"اختر لعبة من المكتبة لتبدأ البث.":"Choose a game from your library to start streaming.",1000,2,muted);
+        return;
+    }
+    float size=58;
+    while(size>40&&drawWrapped(c,Face::black,size,0,0,size*1.02f,game->title,1000,2,face,255,false)>2)size-=6;
+    const float pitch=std::round(size*1.02f);
+    const unsigned lines=drawWrapped(c,Face::black,size,64,170,pitch,game->title,1000,2,face);
+    const float metaY=170+lines*pitch+18;
+    char meta[128];
+    std::snprintf(meta,sizeof(meta),"%s \xC2\xB7 %s",storeName(game->store),game->owned?(m.arabic?"في مكتبتك":"In your library"):(m.arabic?"من الكتالوج":"From the catalog"));
+    fitted(c,Face::semibold,19,64,metaY,meta,760,muted);
+    constexpr float by=330,bw=300,bh=62;
+    const Button details{Glyph::cross,m.arabic?"التفاصيل":"Details",true};
+    actionButton(c,details,64,by,bh,bw,22,30);
+    focusRing(c,m,0,64,by,bw,bh,26,140);
+    if(focused) {
+        c.roundRectStroke(58,by-6,bw+12,bh+12,31,2,accent,170);
+        c.roundRectStroke(52,by-12,bw+24,bh+24,35,3,accent,70);
+    }
+    if(game->favorite)homeHeart(c,64+bw+30,by+30,accent);
+}
+void homeShelf(Canvas& c,const Model& m,const CloudView& v,float y,const char* en,const char* ar,unsigned row,bool focused) {
+    bilingualHeading(c,m,64,y-22,m.arabic?ar:en,m.arabic?ar:en,24);
+    const unsigned selected=v.count?std::min(m.homeCol[row],v.count-1):0;
+    if(!v.count) {
+        fitted(c,Face::semibold,16,64,y+18,row==2?(m.arabic?"لا مفضلات بعد \xE2\x80\x94 اضغط مربع على أي لعبة":"No favorites yet \xE2\x80\x94 press SQUARE on any game"):(m.arabic?"لا توجد ألعاب بعد":"No games here yet"),1000,muted);
+        return;
+    }
+    constexpr unsigned visible=7;
+    const unsigned start=selected>=visible/2?selected-visible/2:0;
+    const unsigned end=std::min(v.count,start+visible);
+    for(unsigned i=start;i<end;++i) {
+        const float x=64+static_cast<float>(i-start)*252.0f;
+        homeCard(c,m,v.games[i],x,y,i==selected&&focused);
+    }
+    if(v.count>visible) {
+        char count[48];
+        std::snprintf(count,sizeof(count),"%u \xC2\xB7 %u",selected+1,v.count);
+        labelRight(c,Face::black,14,1856,y-22,count,accent,0.04f);
+    }
+}
+const CloudView& emptyCatalogView() noexcept {
+    // CloudView is ~2 MB; a function-local static keeps the fallback off the stack.
+    static CloudView view;
+    view.state=CloudState::catalog;
+    return view;
+}
+void homeScreen(Canvas& c,const Model& m) {
+    const CloudView& favorites=m.favorites?*m.favorites:emptyCatalogView();
     screenBase(c,rgb(0x0A1A06));
     pageLayer(c,m);
-    if(hasGames) {
-        featuredHero(c,m,v,focus);
-        collectionHeading(c,m,v);
-        landscapeGrid(c,m,v);
-    } else {
-        if(m.arabic)arabicLabel(c,pboxArabicRecent,96,142,accent);
-        eyebrow(c,m.arabic?320:96,164,"Played on this PS4");
-        const Message msg=m.screen==Screen::catalogLoading?Message{"Loading recent games\xE2\x80\xA6","Reading games played on this PS4.",{},{}}:
-            m.screen==Screen::catalogError?Message{"Recent games unavailable",*v.message?v.message:"No details reported",{},{}}:
-            Message{"No recent games","Games you play show up here.",{},{}};
-        centeredMessage(c,960,530,1100,msg);
-    }
+    const Game* featured=m.recent.count?&m.recent.games[std::min(m.homeCol[0],m.recent.count-1)]:
+        m.library.count?&m.library.games[std::min(m.homeCol[0],m.library.count-1)]:nullptr;
+    homeHero(c,m,featured,m.homeRow==0);
+    homeShelf(c,m,m.recent,470,"RECENTLY PLAYED","الأخيرة",1,m.homeRow==1);
+    homeShelf(c,m,favorites,650,"MY FAVORITES","مفضلاتي",2,m.homeRow==2);
+    homeShelf(c,m,m.library,830,"MY LIBRARY","مكتبتي",3,m.homeRow==3);
     const Hint left[]={{Glyph::triangle,"Search"},closeAppHint};
-    const Hint right[]={{Glyph::cross,"Details"}};
-    chrome(c,m,"Recent",true,left,2,right,hasGames?1:0);
+    const Hint right[]={{Glyph::square,"Favorite"},{Glyph::cross,"Details"}};
+    chrome(c,m,"Home",true,left,2,right,2);
 }
 void storeStrip(Canvas& c, const CloudView& v, unsigned focus) {
     if(!v.count)return;
@@ -1812,8 +1903,8 @@ void signIn(Canvas& c, const Model& m) {
     const char* tag=waiting?"Sign in with NVIDIA":!failed?"Sign in":v.state==State::expired?"Code expired":v.state==State::denied?"Sign-in declined":"Sign-in problem";
     eyebrow(c,120,217,tag,failed?coral:accent,16);
     const char* head=waiting?"Scan the code with your phone":requesting?"Contacting NVIDIA\xE2\x80\xA6":failed?"Sign-in didn\xE2\x80\x99t finish":"Bring your games to the big screen.";
-    const unsigned lines=drawWrapped(c,Face::black,64,120,250,90,head,880,2,face);
-    float y=250+lines*90.0f+20;
+    const unsigned lines=drawWrapped(c,Face::black,56,120,250,78,head,1060,2,face);
+    float y=250+lines*78.0f+20;
     char text[640];
     if(waiting) {
         string_view url(v.url);
@@ -1824,7 +1915,7 @@ void signIn(Canvas& c, const Model& m) {
 #ifdef OPENNOW_PS4
     swapButtonWords(text,sizeof(text));
 #endif
-    y+=drawWrapped(c,Face::semibold,22,120,y,37,text,800,3,failed?coral:muted)*37.0f;
+    y+=drawWrapped(c,Face::semibold,22,120,y,36,text,1040,4,failed?coral:muted)*36.0f;
     if(waiting) {
         string_view code(v.code);
         unsigned cells=0;for(char ch:code)cells+=ch!='-';
@@ -2230,14 +2321,11 @@ void profileScreen(Canvas& c,const Model& m) {
         const float y=static_cast<float>((i*173U+61U)%1080U)+std::sin(phase*0.35f+i)*8.0f;
         c.disc(x,y,1.5f+(i%3)*0.6f,i%4?mint:accent,75+(i%5)*30);
     }
-    c.roundRect(0,0,1920,210,0,black,45);
-    const char* title=m.profileMode==0?(m.arabic?"اختر الملف الشخصي":"Choose a profile"):
-        m.profileMode==1?(m.arabic?"أدخل الرقم السري":"Enter your PIN"):
-        m.profileMode==2?(m.arabic?"خيارات الملف الشخصي":"Profile options"):
-        m.profileMode==3?(m.arabic?"تعيين رقم سري":"Set a PIN"):
-        (m.arabic?"حذف الملف الشخصي؟":"Delete this profile?");
-    labelCenter(c,Face::extrabold,42,960,124,title,face);
     if(m.profileMode==0) {
+        // PS5-style account chooser: welcome line, controller icon over the selected
+        // avatar, one "+ Add User" tile, and a bottom action bar.
+        eyebrow(c,960,96,m.arabic?"مرحبًا بعودتك إلى PBOX-NOW":"WELCOME BACK TO PBOX-NOW",accent,15);
+        labelCenter(c,Face::black,40,960,148,m.arabic?"من يستخدم هذا الذراع؟":"Who\xE2\x80\x99s using this controller?",face);
         const unsigned page=m.profileSelected/6,first=page*6,last=std::min(m.profileCount,first+6);
         const unsigned count=last-first;
         const unsigned tiles=count+(m.profileCount<16?1U:0U);
@@ -2251,8 +2339,16 @@ void profileScreen(Canvas& c,const Model& m) {
             char initial[2]{m.profileCards[i].name[0],0};
             if(initial[0]>='a'&&initial[0]<='z')initial[0]=static_cast<char>(initial[0]-32);
             labelCenter(c,Face::extrabold,42,cx,cy,initial,face);
+            if(selected) {
+                // DualShock silhouette above the selected account.
+                c.roundRect(cx-64,cy-170,128,48,22,face,235);
+                c.disc(cx-52,cy-126,24,face,235);c.disc(cx+52,cy-126,24,face,235);
+                c.roundRect(cx-22,cy-152,14,20,5,shell,255);c.roundRect(cx-29,cy-145,28,7,3.5f,shell,255);
+                c.disc(cx+27,cy-147,5,shell,255);c.disc(cx+40,cy-136,5,shell,255);
+            }
             labelCenter(c,Face::semibold,22,cx,cy+118,m.profileCards[i].name,selected?accent:muted);
             if(m.profileCards[i].hasPin)labelCenter(c,Face::mono,13,cx,cy+148,m.arabic?"محمي برقم سري":"PIN protected",dim);
+            if(selected)keycap(c,cx,cy+190,"OPTIONS");
         }
         if(m.profileCount<16) {
             const float cx=start+count*284.0f,cy=510;
@@ -2261,18 +2357,29 @@ void profileScreen(Canvas& c,const Model& m) {
             labelCenter(c,Face::semibold,68,cx,cy,"+",selected?accent:face);
             labelCenter(c,Face::semibold,22,cx,cy+118,m.arabic?"إضافة مستخدم":"Add User",selected?accent:muted);
         }
-        labelCenter(c,Face::semibold,18,960,826,m.arabic?"OPTIONS لإدارة الملف الشخصي":"OPTIONS for profile settings",dim);
+        labelCenter(c,Face::semibold,17,960,826,m.arabic?"الملفات محفوظة على هذا الجهاز":"Profiles are stored on this console",dim);
+        const Hint left[]={{Glyph::cross,"Select"},{Glyph::circle,"Back"}};
+        const Hint right[]={{Glyph::options,"Profile options"}};
+        hintRow(c,left,2,120,1002);hintRow(c,right,1,1560,1002);
     } else if(m.profileMode==1||m.profileMode==3) {
-        labelCenter(c,Face::semibold,22,960,250,m.profileMode==1?(m.arabic?"أدخل الأرقام الأربعة للمتابعة":"Enter the 4-digit PIN to continue"):
+        eyebrow(c,960,104,m.profileMode==1?(m.arabic?"فتح الملف الشخصي":"UNLOCK PROFILE"):(m.arabic?"حماية الملف الشخصي":"PROTECT PROFILE"),accent,15);
+        labelCenter(c,Face::black,42,960,160,m.profileMode==1?(m.arabic?"أدخل الرقم السري":"Enter your PIN"):(m.arabic?"عيّن رقمًا سريًا":"Set a PIN"),face);
+        labelCenter(c,Face::semibold,20,960,222,m.profileMode==1?(m.arabic?"أدخل الأرقام الأربعة للمتابعة":"Enter the 4-digit PIN to continue"):
             (m.arabic?"اختر رقمًا سريًا من أربعة أرقام":"Choose a new 4-digit PIN"),muted);
         const float pinX=828;
-        for(unsigned i=0;i<4;++i){c.ring(pinX+i*88,330,13,3,i<m.profilePinLength?accent:face,180);if(i<m.profilePinLength)c.disc(pinX+i*88,330,6,accent);}
-        static constexpr char keys[]="123456789<0C";
-        for(unsigned i=0;i<12;++i){const unsigned row=i/3,col=i%3;const float x=780+col*180,y=420+row*90;const bool selected=i==m.profileKey;
-            c.roundRect(x,y,140,68,22,selected?rgb(0x19340D):sheetFill,selected?230:190);c.roundRectStroke(x,y,140,68,22,2,selected?accent:face,selected?210:70);
-            const char text[2]={keys[i],0};labelCenter(c,Face::extrabold,28,x+70,y+34,text,selected?accent:face);
+        // Hidden entry: only four dots, never the digits themselves.
+        for(unsigned i=0;i<4;++i){c.disc(pinX+i*88,330,24,i<m.profilePinLength?accent:rgb(0x222B22));c.ring(pinX+i*88,330,30,2,i<m.profilePinLength?accent:face,190);}
+        // Direct-button legend. No cursor and no visible keypad.
+        static constexpr const char* keys[]={"UP  1","RIGHT  2","DOWN  3","LEFT  4","L1  5","L2  6","R1  7","R2  8","SQUARE  9","TRIANGLE  0"};
+        for(unsigned i=0;i<10;++i){
+            const unsigned row=i/5,col=i%5;const float x=350+col*250,y=430+row*88;
+            c.roundRect(x,y,220,66,20,sheetFill,190);c.roundRectStroke(x,y,220,66,20,1,face,70);
+            labelCenter(c,Face::extrabold,20,x+110,y+33,keys[i],face);
         }
+        labelCenter(c,Face::semibold,17,960,650,m.arabic?"لا تظهر الأرقام على الشاشة إطلاقًا":"Digits never appear on screen",muted);
+        labelCenter(c,Face::semibold,18,960,720,m.arabic?"✕ تأكيد بعد أربعة أرقام   ○ حذف رقم / رجوع":"X Confirm after 4 digits    O Delete digit / Back",dim);
     } else if(m.profileMode==2) {
+        labelCenter(c,Face::extrabold,42,960,160,m.arabic?"خيارات الملف الشخصي":"Profile options",face);
         static constexpr const char* en[]={"Set / change PIN","Remove PIN","Rename profile","Delete profile"};
         static constexpr const char* ar[]={"تعيين / تغيير الرقم السري","إزالة الرقم السري","تغيير اسم الملف","حذف الملف الشخصي"};
         const unsigned count=m.profileCards&&m.profileCards[m.profileSelected].hasPin?4:3;
@@ -2285,8 +2392,8 @@ void profileScreen(Canvas& c,const Model& m) {
         if(m.profileMode==4)labelCenter(c,Face::semibold,20,960,550,m.arabic?"× تأكيد   ○ إلغاء":"X Confirm    O Cancel",face);
     }
     if(m.profileMessage&&*m.profileMessage)labelCenter(c,Face::semibold,18,960,902,tr(m,m.profileMessage),coral);
-    labelCenter(c,Face::mono,14,960,1030,m.profileMode==0?(m.arabic?"✕ اختيار   ○ رجوع   OPTIONS خيارات":"X Select   O Back   OPTIONS Options"):
-        (m.profileMode==2?(m.arabic?"✕ تنفيذ   ○ رجوع":"X Select   O Back"):(m.arabic?"الأسهم للتنقل؛ L1/L2/R1/R2/△/□ إدخال مباشر":"D-pad + X, or L1/L2/R1/R2/△/□ direct digits")),dim);
+    if(m.profileMode==2||m.profileMode>=4)
+        labelCenter(c,Face::mono,14,960,1030,m.arabic?"✕ تنفيذ   ○ رجوع":"X Select   O Back",dim);
 }
 }
 
@@ -2307,8 +2414,7 @@ Screen screenFor(const Inputs& in) noexcept {
     if(in.searchOpen)return Screen::search;
     if(in.section==Section::settings)return Screen::settings;
     if(in.section==Section::accounts)return Screen::profiles;
-    static const CloudView noRecent=[]{CloudView v;v.state=CloudState::catalog;return v;}();
-    const auto& view=catalogFor(in.section,in.session,in.library,in.recent?*in.recent:noRecent);
+    const auto& view=catalogFor(in.section,in.session,in.library,in.recent?*in.recent:emptyCatalogView());
     if(view.count) {
         if(in.detailOpen&&view.state==CloudState::catalog)return Screen::detail;
         return Screen::grid;
@@ -2372,7 +2478,7 @@ void render(Canvas& c, const Model& m) noexcept {
     case Screen::signIn: signIn(c,m);break;
     case Screen::catalogLoading: case Screen::catalogEmpty: case Screen::catalogError: case Screen::grid:
         if(m.section==Section::library)libraryScreen(c,m);
-        else if(m.section==Section::recent)recentScreen(c,m);
+        else if(m.section==Section::recent)homeScreen(c,m);
         else storeScreen(c,m);
         break;
     case Screen::search: searchScreen(c,m);break;
