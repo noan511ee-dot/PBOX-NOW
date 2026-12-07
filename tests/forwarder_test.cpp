@@ -161,10 +161,10 @@ int main() {
     for(unsigned i=99200;i<=99899;++i)fs::create_directory(root/("PPSA"+std::to_string(i)));
     assert(create(input,options).code==Code::noFreeTitleId);
 
-    assert(!std::strcmp(opennow_storage_file("settings.bin"),"/download0/opennow/settings.bin"));
+    assert(!std::strcmp(opennow_storage_file("settings.bin"),"/download0/pbox-now/settings.bin"));
     assert(!std::strcmp(opennow_app_root(),"/app0"));
-    assert(!std::strcmp(opennow_storage_root(),"/download0/opennow"));
-    assert(!std::strcmp(opennow_storage_file("tile-stage"),"/download0/opennow/tile-stage"));
+    assert(!std::strcmp(opennow_storage_root(),"/download0/pbox-now"));
+    assert(!std::strcmp(opennow_storage_file("tile-stage"),"/download0/pbox-now/tile-stage"));
     assert(!std::strcmp(opennow_app_file("opennow-tile-installer.elf"),"/app0/opennow-tile-installer.elf"));
     assert(!std::strcmp(opennow_app_file("assets/cacert.pem"),"/app0/assets/cacert.pem"));
     assert(!*opennow_storage_file("unknown.bin"));

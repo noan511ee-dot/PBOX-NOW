@@ -17,6 +17,10 @@ int main(){
     const std::string root=std::string(tmp)+"/data/pbox-now/profiles";Store store(root);
     std::string first,second;assert(store.create("Alice","1234",first));assert(Store::validId(first));
     assert(store.create("Guest","",second));assert(first!=second);
+    assert(store.rememberSelection(second));
+    Store reopened(root);std::string selected;
+    assert(reopened.lastSelection(selected)&&selected==second);
+    assert(!reopened.rememberSelection("0123456789abcdef0123456789abcdef"));
     struct stat st{};assert(::stat(root.c_str(),&st)==0&&(st.st_mode&0777)==0700);
     assert(::stat((root+"/index").c_str(),&st)==0&&(st.st_mode&0777)==0600);
     for(const char* f:{"account.bin","settings.bin","session.bin","recent.bin","favorites.bin"})assert(::stat((root+"/"+first+"/"+f).c_str(),&st)==0&&(st.st_mode&0777)==0600);
@@ -32,6 +36,7 @@ int main(){
     auto saltFor=[&](const std::string&id){auto p=manifest.find(id+"\t");assert(p!=std::string::npos);p=manifest.find('\t',p)+1;p=manifest.find('\t',p)+1;p=manifest.find('\t',p)+1;return manifest.substr(p,32);};
     assert(saltFor(first)!=saltFor(third));
     assert(!store.create("../bad","",third));assert(store.remove(second));assert(!store.remove("../../etc"));assert(store.list(entries)&&entries.size()==2);
+    assert(!reopened.lastSelection(selected)); // Removed IDs are not restored on the next launch.
     const std::string badroot=std::string(tmp)+"/link";assert(::symlink("/tmp",badroot.c_str())==0);Store unsafe(badroot+"/profiles");assert(!unsafe.list(entries));
     // Existing profile directory symlink must never be followed or removed.
     const std::string profileDir=root+"/"+first, backup=profileDir+".saved";

@@ -17,8 +17,8 @@ build/host-tests/launch-args-test
 ${CXX:-c++} "${cppflags[@]}" tests/forward_launch_test.cpp tests/host_entropy.cpp src/random.cpp src/cloud.cpp src/gfn.cpp build/host-tests/forwarder-cJSON.o -o build/host-tests/forward-launch-test
 build/host-tests/forward-launch-test
 ${CXX:-c++} -std=c++20 "${flags[@]}" -Isrc -ffunction-sections -fdata-sections -DOPENNOW_HOST_PREVIEW -DOPENNOW_PS5=1 \
-    "${link_flags[@]}" tests/forward_launch_worker_test.cpp tests/host_entropy.cpp src/random.cpp src/cloud.cpp src/gfn.cpp src/forwarder/launch_args.cpp \
-    build/host-tests/forwarder-cJSON.o -pthread build/host-tests/app-paths.o -o build/host-tests/forward-launch-worker-test
+    "${link_flags[@]}" tests/forward_launch_worker_test.cpp tests/host_entropy.cpp src/random.cpp src/cloud.cpp src/gfn.cpp src/profiles.cpp src/forwarder/launch_args.cpp \
+    build/host-tests/forwarder-cJSON.o -pthread build/host-tests/app-paths.o -lmbedcrypto -o build/host-tests/forward-launch-worker-test
 build/host-tests/forward-launch-worker-test
 ${CXX:-c++} "${cppflags[@]}" tests/forwarder_image_test.cpp src/forwarder/image.cpp -o build/host-tests/forwarder-image-test
 build/host-tests/forwarder-image-test

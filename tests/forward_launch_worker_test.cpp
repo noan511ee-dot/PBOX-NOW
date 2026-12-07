@@ -13,6 +13,8 @@
 
 namespace {
 std::string testRoot;
+constexpr char fixtureProfileId[]="0123456789abcdef0123456789abcdef";
+std::string profileFile(const char* name) {return testRoot+"/profiles/"+fixtureProfileId+"/"+name;}
 unsigned scenario=0,lookups=0,catalogs=0,launches=0,networkTests=0,sessionLists=0,deletes=0;
 unsigned removalAttempts=0,signOutStage=0,recoveryInfos=0;
 unsigned regionStage=0;
@@ -74,22 +76,24 @@ int sceKernelUsleep(unsigned) {
         escaped=true;submit(18,{});
     }
     if(scenario<=2&&launches) {
-        opennow::sessionFile::Saved saved;
-        assert(!publishedStreamFailure&&opennow::sessionFile::load(OPENNOW_SESSION_PATH,"fixture-user",saved)==opennow::sessionFile::Status::loaded);
-        assert(saved.settings==publishedLaunch&&!std::strcmp(saved.sessionId,"fixture-new"));
-        command.store(10);
+        if(!deletes) {
+            opennow::sessionFile::Saved saved;
+            assert(!publishedStreamFailure&&opennow::sessionFile::load(OPENNOW_SESSION_PATH,"fixture-user",saved)==opennow::sessionFile::Status::loaded);
+            assert(saved.settings==publishedLaunch&&!std::strcmp(saved.sessionId,"fixture-new"));
+            command.store(2); // End the cloud session without signing the profile out.
+        } else command.store(10);
     }
     if(scenario==7&&launches&&!escaped){assert(publishedSession);escaped=true;command.store(11);}
     if(scenario==7&&published.state==State::cancelled) {
         assert(!publishedSession&&!published.canSignOut&&std::strstr(published.message,"may still be running"));
-        assert(!std::filesystem::exists(testRoot+"/account.bin"));command.store(10);
+        assert(!std::filesystem::exists(profileFile("account.bin")));command.store(10);
     }
     if(scenario==8&&launches&&signOutStage==0){signOutStage=1;command.store(11);}
     else if(scenario==8&&published.state==State::cancelled) {
         assert(!publishedSession&&deletes==1);
         if(signOutStage<=2) {
             assert(published.canSignOut&&std::strstr(published.message,"Could not remove saved login")&&std::strstr(published.message,"may still be running"));
-            assert(std::filesystem::exists(testRoot+"/account.bin"));++signOutStage;command.store(11);
+            assert(std::filesystem::exists(profileFile("account.bin")));++signOutStage;command.store(11);
         } else if(signOutStage==3) {
             assert(!published.canSignOut&&std::strstr(published.message,"may still be running"));
             signOutStage=4;command.store(1);
@@ -212,12 +216,14 @@ Response Http::request(void*,const char* method,const char* url,const char* body
         return reply(R"({"requestStatus":{"statusCode":1},"session":{"sessionId":"fixture-new","status":0}})");
     }
     assert(!std::strcmp(method,"DELETE")&&std::string(url)==std::string(allocationOrigin())+"v2/session/fixture-new");
-    ++deletes;return reply("{}",scenario==7||scenario==8?401:200);
+    ++deletes;if(scenario<=2)escaped=true;return reply("{}",scenario==7||scenario==8?401:200);
 }
 }
 static void runScenario(unsigned value) {
     scenario=value;
     char root[]="/tmp/opennow-forward-worker-XXXXXX";assert(mkdtemp(root));testRoot=root;
+    std::filesystem::create_directories(profileFile(".").substr(0,profileFile(".").find_last_of('/')));
+    opennow_set_active_profile(fixtureProfileId);
     auto settings=opennow::settingsFor(StreamProfile::quality);settings.bitrate_kbps=20000;
     opennow::settingsFile::Saved saved{true,settings,true};
     if(scenario==0)std::snprintf(saved.region,sizeof(saved.region),"east");
@@ -228,13 +234,14 @@ static void runScenario(unsigned value) {
         login.begin("00000000-0000-4000-8000-000000000000",0);login.tick(5);
         assert(login.view().sessionSaved);
     }
+    Request selection;std::snprintf(selection.profileId,sizeof(selection.profileId),"%s",fixtureProfileId);submit(23,selection);
     seed=false;
     deadline=std::chrono::steady_clock::now()+std::chrono::seconds(10);
     const char* args[]={"--gfn-app-id","42","--store","XBOX"};
     launchArgs=opennow::forwarder::parseLaunchArgs(4,args);forwardLaunchMode.store(true);
     if(scenario==6||scenario==10||launchRecoveryScenario()){launchArgs={};forwardLaunchMode.store(false);}
     worker(nullptr);assert(stopped);
-    if(scenario<=2)assert(launches==1&&lookups==1&&networkTests==1&&!catalogs&&!sessionLists&&deletes==1&&publishedLaunch==settings);
+    if(scenario<=2)assert(launches==1&&lookups==1&&networkTests==1&&catalogs==2&&!sessionLists&&deletes==1&&publishedLaunch==settings);
     if(scenario==1)assert(refreshes==3);
     if(scenario==3)assert(!lookups&&!launches&&catalogs==2&&refreshes==3);
     if(scenario==4)assert(lookups==1&&!launches&&catalogs==2);
@@ -247,8 +254,8 @@ static void runScenario(unsigned value) {
     if(scenario==10)assert(regionStage==2&&manualRegionChecked&&catalogs==2&&!lookups&&!launches&&!networkTests&&!sessionLists&&!deletes);
     if(scenario==11)assert(launchStage==3&&launches==1&&catalogs==2&&!lookups&&!deletes&&!publishedSession);
     if(scenario==12)assert(launchStage==3&&launches==1&&catalogs==2&&!lookups&&!sessionLists&&!deletes&&!publishedSession);
-    assert(std::filesystem::exists(testRoot+"/account.bin")== (scenario!=7&&scenario!=8));
-    assert(!std::filesystem::exists(testRoot+"/session.bin"));
+    assert(std::filesystem::exists(profileFile("account.bin"))== (scenario!=7&&scenario!=8));
+    assert(!std::filesystem::exists(profileFile("session.bin")));
     std::filesystem::remove_all(testRoot);
 }
 int main() {

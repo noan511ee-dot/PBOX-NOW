@@ -26,6 +26,8 @@ public:
     bool remove(const std::string& id);
     bool verifyPin(const std::string& id, const std::string& pin) const;
     bool setPin(const std::string& id, const std::string& pin);
+    bool rememberSelection(const std::string& id);
+    bool lastSelection(std::string& id) const;
     static bool validId(const std::string& id);
     static bool validName(const std::string& name);
 private:

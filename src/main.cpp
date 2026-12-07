@@ -192,9 +192,13 @@ int initializeProfiles() noexcept {
     if(entries.empty()) {
         char legacy[5][320]{};
         constexpr const char* names[]={"account.bin","settings.bin","session.bin","recent.bin","favorites.bin"};
-        for(unsigned i=0;i<5;++i)std::snprintf(legacy[i],sizeof(legacy[i]),"%s/%s",opennow_storage_root(),names[i]);
+        bool hasLegacy=false;
+        for(unsigned i=0;i<5;++i){std::snprintf(legacy[i],sizeof(legacy[i]),"%s/%s",opennow_storage_root(),names[i]);struct stat st{};if(::lstat(legacy[i],&st)==0){if(!S_ISREG(st.st_mode)||S_ISLNK(st.st_mode))return EIO;hasLegacy=true;}else if(errno!=ENOENT)return EIO;}
+        // Do not invent a profile on a clean install. An old single-account install is
+        // migrated only when there is actual legacy data to preserve.
+        if(!hasLegacy)return 0;
         std::string id;
-        if(!profileStore->create("Player 1","",id))return EIO;
+        if(!profileStore->create("New User","",id))return EIO;
         opennow_set_active_profile(id.c_str());
         for(unsigned i=0;i<5;++i) {
             struct stat st{};
@@ -210,8 +214,10 @@ int initializeProfiles() noexcept {
         }
     }
     refreshProfileCards();
-    if(!profileCount)return EIO;
-    opennow_set_active_profile(profileCards[0].id);
+    if(profileCount){
+        std::string last;
+        if(profileStore->lastSelection(last))for(unsigned i=0;i<profileCount;++i)if(last==profileCards[i].id){profileSelected=i;break;}
+    }
     return 0;
 }
 #ifdef OPENNOW_PS4
@@ -297,6 +303,7 @@ void queueProfileSelection(unsigned index) noexcept {
     if(index>=profileCount)return;
     Request request;
     std::snprintf(request.profileId,sizeof(request.profileId),"%s",profileCards[index].id);
+    if(profileStore)(void)profileStore->rememberSelection(request.profileId);
     char path[384];std::snprintf(path,sizeof(path),"%s/profiles/%s/settings.bin",opennow_storage_root(),request.profileId);
     opennow::settingsFile::Saved saved;
     if(opennow::settingsFile::load(path,saved)==opennow::settingsFile::Status::loaded)
@@ -708,6 +715,17 @@ void* worker(void*) {
         login.tickAsync(now/1000000,opennow::Http::request,&refreshHttp);
         if(command.load()==18)continue;
         if(login.view().state==State::authenticated) {
+            // Replace generated placeholders with NVIDIA's verified account name;
+            // any name explicitly chosen by the user is preserved.
+            if(profileStore&&*activeProfileId&&*login.view().displayName&&profiles::Store::validName(login.view().displayName)) {
+                std::vector<profiles::Entry> entries;
+                if(profileStore->list(entries))for(const auto& entry:entries)if(entry.id==activeProfileId) {
+                    const bool generated=entry.name=="New User"||(entry.name.size()>7&&entry.name.compare(0,7,"Player ")==0&&
+                        std::all_of(entry.name.begin()+7,entry.name.end(),[](unsigned char c){return c>='0'&&c<='9';}));
+                    if(generated&&entry.name!=login.view().displayName)(void)profileStore->rename(entry.id,login.view().displayName);
+                    break;
+                }
+            }
             if(forwardPending) {
                 forwardPending=false;
                 launchSettings=store.defaults;
@@ -1469,6 +1487,7 @@ bool draw(ps5::demo::Canvas& c) noexcept {
             if((pressed&(PS5_PAD_BUTTON_L1|PS5_PAD_BUTTON_R1))&&!settingsContent) {
                 const int next=static_cast<int>(section)+((pressed&PS5_PAD_BUTTON_R1)?1:-1);
                 section=static_cast<Section>(std::clamp(next,0,static_cast<int>(Section::accounts)));
+                if(section==Section::accounts)refreshProfileCards();
                 if(section!=Section::settings&&section!=Section::accounts) {
                     const auto& view=opennow::ui::catalogFor(section,cv,lv,rv);
                     if(view.state==CloudState::idle&&!view.count)requestPage(section,0,1);
