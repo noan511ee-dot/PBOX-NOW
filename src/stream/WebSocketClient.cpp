@@ -264,7 +264,7 @@ bool WebSocketClient::send_handshake(const uint8_t* data, size_t length) {
         size_t sent = 0;
         CURLcode res = curl_easy_send(curl_, data + total_sent, length - total_sent, &sent);
         if (res == CURLE_AGAIN) {
-            std::this_thread::sleep_for(std::chrono::milliseconds(10));
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
             continue;
         }
         if (res != CURLE_OK) {

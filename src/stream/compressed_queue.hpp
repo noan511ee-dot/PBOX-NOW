@@ -15,7 +15,7 @@ public:
  CompressedQueue()=default;
  CompressedQueue(const CompressedQueue&)=delete;
  CompressedQueue& operator=(const CompressedQueue&)=delete;
- struct Unit {const std::uint8_t* data=nullptr;std::size_t size=0;std::uint64_t received=0;};
+ struct Unit {const std::uint8_t* data=nullptr;std::size_t size=0;std::uint64_t received=0;bool keyframe=false;};
  ~CompressedQueue(){close();}
  bool open(unsigned capacity,std::size_t limit,std::size_t padding){
   close();if(!capacity||capacity>buffers_.size()||!limit||padding>SIZE_MAX-limit)return false;
@@ -54,7 +54,7 @@ public:
  Unit take(){
   if(!count_)return {};
   const auto slot=head_;std::swap(spare_,buffers_[slot]);std::swap(spareCapacity_,capacities_[slot]);head_=(head_+1)%capacity_;--count_;
-  return {spare_,sizes_[slot],times_[slot]};
+  return {spare_,sizes_[slot],times_[slot],keyframes_[slot]};
  }
 private:
  static constexpr std::size_t initialBytes=256*1024;

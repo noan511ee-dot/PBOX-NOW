@@ -348,7 +348,8 @@ void Stream::input(const PS5_PadData& pad,std::uint64_t now){if(!inputReady_||!p
  const auto neutral=state.neutral();
  const bool immediate=!inputSeen_||state.buttons!=previousInput_.buttons||state.triggers!=previousInput_.triggers||
   state.connected!=previousInput_.connected||(neutral&~previousInput_.neutral())!=0;
- if(!immediate&&now-lastInput_<16000)return;
+ const bool moved=inputSeen_&&(state.lx!=previousInput_.lx||state.ly!=previousInput_.ly||state.rx!=previousInput_.rx||state.ry!=previousInput_.ry);
+ if(!immediate&&now-lastInput_<(moved?4000u:16000u))return;
  const bool changed=inputSeen_&&(state.buttons!=previousInput_.buttons||state.triggers!=previousInput_.triggers||state.connected!=previousInput_.connected||state.lx!=previousInput_.lx||state.ly!=previousInput_.ly||state.rx!=previousInput_.rx||state.ry!=previousInput_.ry);
  const bool meaningful=changed||state.buttons||state.triggers||neutral!=3;
  if(!sendInput(wire::gamepad(state,protocol_,inputTime(now)),true,meaningful))return;

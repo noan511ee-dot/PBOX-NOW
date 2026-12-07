@@ -42,6 +42,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <ctime>
 #include <new>
 #include <pthread.h>
 #include <string>
@@ -151,6 +152,27 @@ opennow::ui::AudioInfo publishedAudio;
 opennow::NetworkView publishedNetwork;
 constexpr unsigned audioCapacity=2;
 pthread_mutex_t viewMutex=PTHREAD_MUTEX_INITIALIZER;
+// Worker wake-up: the UI signals a fresh pad/input snapshot (or a command) so the worker sends it
+// at once instead of on its next fixed poll tick. The timeout keeps the old cadence as a floor.
+pthread_mutex_t workerWakeMutex=PTHREAD_MUTEX_INITIALIZER;
+pthread_cond_t workerWake=PTHREAD_COND_INITIALIZER;
+bool workerWakePending=false;
+inline void wakeWorker() noexcept {
+    pthread_mutex_lock(&workerWakeMutex);workerWakePending=true;pthread_mutex_unlock(&workerWakeMutex);
+    pthread_cond_signal(&workerWake);
+}
+inline void workerSleep(unsigned us) noexcept {
+    timespec until{};
+    if(clock_gettime(CLOCK_REALTIME,&until)){sceKernelUsleep(us);return;}
+    until.tv_sec+=us/1000000;until.tv_nsec+=static_cast<long>(us%1000000)*1000;
+    if(until.tv_nsec>=1000000000){++until.tv_sec;until.tv_nsec-=1000000000;}
+    pthread_mutex_lock(&workerWakeMutex);
+    int waited=0;
+    while(!workerWakePending&&!waited)waited=pthread_cond_timedwait(&workerWake,&workerWakeMutex,&until);
+    workerWakePending=false;
+    pthread_mutex_unlock(&workerWakeMutex);
+    if(waited&&waited!=ETIMEDOUT)sceKernelUsleep(us);   // broken timed wait: keep the old fixed sleep
+}
 std::atomic_int command{0};
 opennow::Http* activeHttp=nullptr; // Set before UI loop; lifetime is the process.
 opennow::art::Cache* artCache=nullptr;
@@ -387,6 +409,7 @@ void submit(int code,Request payload) noexcept {
     pthread_mutex_lock(&viewMutex);
     if(code!=20&&command.load()==20)supersededRegion=pendingRequest.regionRequest;
     pendingRequest=payload;command.store(code);pthread_mutex_unlock(&viewMutex);
+    wakeWorker();
 }
 int takeCommand(Request& payload) noexcept {
     pthread_mutex_lock(&viewMutex);
@@ -1119,7 +1142,7 @@ void* worker(void*) {
             } else if(view.state==State::idle)std::snprintf(view.message,sizeof(view.message),"Sign in to launch this game. CIRCLE for the normal launcher");
         }
         publish(view);
-        sceKernelUsleep(publishedStream?2000:100000);
+        workerSleep(publishedStream?2000:100000);
     }
 }
 
@@ -1525,6 +1548,7 @@ bool draw(ps5::demo::Canvas& c) noexcept {
         if(((wanted^sentMouse)&bit)&&inputQueue.button(b,(wanted&bit)!=0))sentMouse^=bit;
     }
     pthread_mutex_lock(&viewMutex);publishedPad=gamePad;pthread_mutex_unlock(&viewMutex);
+    if(streaming)wakeWorker();   // send this pad sample now, not on the worker's next tick
     const auto screenNow=[&]{return opennow::ui::screenFor({v,cv,lv,section,streaming,sessionOwned,streamFailed,searchInput.open,detailOpen,&rv});};
     bool introShowing=startupIntro.load();
     if(introShowing) {

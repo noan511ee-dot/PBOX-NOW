@@ -38,10 +38,14 @@ class PlayoutQueue
             used_ -= excess;
             dropped_ += excess;
         }
+        unsigned at = (read_ + used_) % capacity;
         for (unsigned i = 0; i < frames; ++i)
-            outputFrame(pcm + i * channels, channels,
-                        pcm_.data() + ((read_ + used_ + i) % capacity) * outputChannels_,
+        {
+            outputFrame(pcm + i * channels, channels, pcm_.data() + at * outputChannels_,
                         outputChannels_);
+            if (++at == capacity)
+                at = 0;
+        }
         used_ += frames;
         peak_ = std::max(peak_, used_);
     }
@@ -57,9 +61,9 @@ class PlayoutQueue
             return;
         }
         const unsigned count = std::min(used_, grain);
-        for (unsigned i = 0; i < count; ++i)
-            std::copy_n(pcm_.data() + ((read_ + i) % capacity) * outputChannels_, outputChannels_,
-                        block + i * outputChannels_);
+        const unsigned first = std::min(count, capacity - read_);
+        std::copy_n(pcm_.data() + read_ * outputChannels_, first * outputChannels_, block);
+        std::copy_n(pcm_.data(), (count - first) * outputChannels_, block + first * outputChannels_);
         read_ = (read_ + count) % capacity;
         used_ -= count;
         if (count < grain)

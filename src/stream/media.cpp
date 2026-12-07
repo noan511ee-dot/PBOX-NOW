@@ -245,7 +245,19 @@ bool Media::video(const std::uint8_t* data,std::size_t size) noexcept {
  }
  if(!recovery_.accept(data,size,settings_.codec()==VideoCodec::hevc)){pthread_mutex_unlock(&lock_);return false;}
  const bool queued=compressed_.push(data,size,sceKernelGetProcessTime(),keyframe);queueDepth=compressed_.size();if(queueDepth.load()>queuePeak.load())queuePeak=queueDepth.load();
- if(queued)pthread_cond_signal(&wake_);pthread_mutex_unlock(&lock_);return queued;
+ pthread_mutex_unlock(&lock_);if(queued)pthread_cond_signal(&wake_);return queued;
+}
+namespace {
+// Black bars outside the picture only: the scaler overwrites everything inside it.
+[[maybe_unused]] void paintBars(std::uint32_t* pixels,const video::VideoRect& r) noexcept {
+ constexpr std::uint32_t black=video::packedVideoBlack(false);
+ if(r.width>=1920&&r.height>=1080)return;
+ std::fill_n(pixels,std::size_t(r.y)*1920,black);
+ const std::size_t below=std::size_t(r.y+r.height)*1920;std::fill_n(pixels+below,std::size_t(1920)*1080-below,black);
+ if(r.x||r.x+r.width<1920)for(unsigned row=r.y;row<r.y+r.height;++row){
+  auto* line=pixels+std::size_t(row)*1920;std::fill_n(line,r.x,black);std::fill_n(line+r.x+r.width,1920-r.x-r.width,black);
+ }
+}
 }
 #ifdef OPENNOW_PS4
 namespace {
@@ -315,8 +327,8 @@ void Media::handOff(int kind,const video::Ps4VideoDecoder::Picture* picture,AVFr
  dropPending();
  pending_.kind=kind;pending_.epoch=epoch;
  if(kind==1)pending_.picture=*picture;else av_frame_move_ref(pendingFrame_,frame);
- pthread_cond_broadcast(&convertWake_);
  pthread_mutex_unlock(&convertLock_);
+ pthread_cond_broadcast(&convertWake_);   // after unlock: the converter wakes straight into the job
 }
 // YUV -> RGBA for the screen, on its own thread and on convertThreads cores (swscale's
 // slice threads), into the buffer neither shown nor waiting; never under lock_.
@@ -372,7 +384,7 @@ void* Media::convert(void* context) {
     auto* pixels=self.frames_[index];
     if(pixels) {
     const auto convertStart=sceKernelGetProcessTime();
-    if(viewport.width!=1920||viewport.height!=1080)std::fill_n(pixels,1920*1080,video::packedVideoBlack(false));
+    paintBars(pixels,viewport);
     const AVFrame* input=working;
     bool usable=true;
     if(job.kind==1) {
@@ -411,7 +423,7 @@ void* Media::convert(void* context) {
     }
    }
   }
-  if(job.kind==1)self.ps4Decoder_.release(job.picture);else av_frame_unref(working);
+  if(job.kind==1){self.ps4Decoder_.release(job.picture);pthread_cond_broadcast(&self.wake_);}else av_frame_unref(working);
   pthread_mutex_lock(&self.convertLock_);self.converting_=false;pthread_cond_broadcast(&self.convertWake_);pthread_mutex_unlock(&self.convertLock_);
  }
  sws_freeContext(scaler);sws_freeContext(toI420);av_frame_free(&working);av_frame_free(&source);av_frame_free(&target);std::free(narrow);
@@ -428,7 +440,7 @@ void Media::publishGpu(const GpuPicture& picture) noexcept {
 }
 void Media::releaseGpu(const GpuPicture& picture) noexcept {
  // An upload slot is free once it is neither ready nor shown; a decoder picture goes back.
- if(picture.kind==1&&picture.upload<0)ps4Decoder_.release(picture.hw);
+ if(picture.kind==1&&picture.upload<0){ps4Decoder_.release(picture.hw);pthread_cond_broadcast(&wake_);}   // a blocked decode retries now
 }
 // Converter thread: a picture the GPU can't read where it is (an FFmpeg frame, or a Videodec2
 // picture outside the presenter's pool) copied into a free upload slot as NV12 or I420.
@@ -511,6 +523,18 @@ void* Media::decode(void* context) {
  // When the last access unit went to Videodec2: a pipelined decoder (depth 2) is drained when
  // nothing follows for a frame and a half.
  std::uint64_t lastPs4Input=0;
+ // Every picture slot held: wait for the screen or converter to hand one back (they signal wake_),
+ // at most 1 ms per try as the fixed sleep did.
+ auto waitForSlot=[&self]{
+  timespec until{};
+  if(clock_gettime(CLOCK_REALTIME,&until)){sceKernelUsleep(1000);return;}
+  until.tv_nsec+=1000000;if(until.tv_nsec>=1000000000){++until.tv_sec;until.tv_nsec-=1000000000;}
+  pthread_mutex_lock(&self.lock_);
+  const int waited=self.running_?pthread_cond_timedwait(&self.wake_,&self.lock_,&until):0;
+  pthread_mutex_unlock(&self.lock_);
+  if(waited&&waited!=ETIMEDOUT)sceKernelUsleep(1000);
+ };
+ constexpr std::uint64_t slotTimeoutUs=500000;
 #endif
 #ifdef OPENNOW_GPU
  video::HevcHeaders headers;unsigned headerLogs=0;
@@ -571,9 +595,14 @@ void* Media::decode(void* context) {
   if(drainNow){
    // No access unit for a frame and a half: take the pipelined pictures out (the newest shows).
    pthread_mutex_unlock(&self.lock_);
+   const auto drainStart=sceKernelGetProcessTime();
    while(self.running_&&self.ps4Hardware_.load()&&self.ps4Decoder_.inFlight()){
     video::Ps4VideoDecoder::Picture picture;const auto result=self.ps4Decoder_.drain(picture);
-    if(result==video::Ps4VideoDecoder::Result::blocked){sceKernelUsleep(1000);continue;}
+    if(result==video::Ps4VideoDecoder::Result::blocked){
+     // Bounded like decode(): leaked slots must not spin this thread forever.
+     if(sceKernelGetProcessTime()-drainStart>=slotTimeoutUs){opennow_media_note("HWDEC drain: no free picture slot for 500 ms; starting again from a keyframe");self.requireKeyframe();break;}
+     waitForSlot();continue;
+    }
     if(result==video::Ps4VideoDecoder::Result::picture){
      ++self.frames;self.decodeError=0;self.decodedWidth=static_cast<int>(picture.width);self.decodedHeight=static_cast<int>(picture.height);
      self.handOff(1,&picture,nullptr,packetEpoch);continue;
@@ -630,7 +659,7 @@ void* Media::decode(void* context) {
     auto output=*actual;output.full_range=headers.full_range;
     if(!self.nativeDecoder_.expectOutput(output)){self.decodeError=self.nativeDecoder_.error();av_packet_unref(packet);self.requireKeyframe();continue;}
    }
-   if(video::Recovery::hasIdr(data,size,self.settings_.codec()==VideoCodec::hevc))++self.idrFrames;
+   if(unit.keyframe)++self.idrFrames;
    const auto decodeStart=sceKernelGetProcessTime();
    video::HardwareDecoder::Picture picture;auto result=self.nativeDecoder_.decode(data,size,unit.received,picture);
    while(result==video::HardwareDecoder::Result::blocked&&self.running_){sceKernelUsleep(1000);result=self.nativeDecoder_.decode(data,size,unit.received,picture);}
@@ -644,7 +673,7 @@ void* Media::decode(void* context) {
  #endif
 #ifdef OPENNOW_PS4
   const bool hevcStream=self.settings_.codec()==VideoCodec::hevc;
-  const bool keyframe=(hevcStream||self.ps4Hardware_.load())&&video::Recovery::hasIdr(data,size,hevcStream);
+  const bool keyframe=unit.keyframe;   // scanned once in Media::video()
   if(hevcStream&&keyframe&&spsLogs<3) {
    // What the cloud really sends (bit depth, profile, colours): the first SPS and changes.
    const auto previous=spsSeen;const bool valid=video::updateHevcHeaders(data,size,spsSeen);
@@ -662,8 +691,9 @@ void* Media::decode(void* context) {
    auto result=self.ps4Decoder_.decode(data,size,unit.received,picture);
    // Every picture slot held (the screen keeps two, the decoder its own): one comes back at the
    // next vblank. Half a second without one means they leaked: start over from a keyframe.
-   for(unsigned waits=0;result==video::Ps4VideoDecoder::Result::blocked&&self.running_&&waits<500;++waits) {
-    sceKernelUsleep(1000);result=self.ps4Decoder_.decode(data,size,unit.received,picture);
+   // Time-bounded (500 ms): early wake-ups from slot releases or new packets don't shorten it.
+   while(result==video::Ps4VideoDecoder::Result::blocked&&self.running_&&sceKernelGetProcessTime()-hardwareStart<slotTimeoutUs) {
+    waitForSlot();result=self.ps4Decoder_.decode(data,size,unit.received,picture);
    }
    lastPs4Input=sceKernelGetProcessTime();
    {const auto spent=sceKernelGetProcessTime()-hardwareStart;++self.decodeCalls;self.decodeUs+=spent;if(spent>self.decodeMaxUs.load())self.decodeMaxUs=spent;}
@@ -702,7 +732,7 @@ void* Media::decode(void* context) {
   // Flush only on the decoder thread; recovered IDRs must not share old
   // reference pictures, and stale in-flight output must never be published.
   if(decoderEpoch!=packetEpoch){avcodec_flush_buffers(self.codec_);decoderEpoch=packetEpoch;}
-  if(video::Recovery::hasIdr(packet->data,packet->size))++self.idrFrames;
+  if(unit.keyframe)++self.idrFrames;
   const auto softwareStart=sceKernelGetProcessTime();
   int result=avcodec_send_packet(self.codec_,packet);av_packet_unref(packet);
   {const auto spent=sceKernelGetProcessTime()-softwareStart;++self.decodeCalls;self.decodeUs+=spent;if(spent>self.decodeMaxUs.load())self.decodeMaxUs=spent;}
@@ -736,7 +766,7 @@ void* Media::decode(void* context) {
     if(!self.recovery_.current(packetEpoch)){pthread_mutex_unlock(&self.lock_);av_frame_unref(frame);continue;}
     const auto convertStart=sceKernelGetProcessTime();
     // Black bars only need painting when the picture does not fill the screen.
-    if(viewport.width!=1920||viewport.height!=1080)std::fill_n(self.pixels_,1920*1080,video::packedVideoBlack(false));
+    paintBars(self.pixels_,viewport);
     std::uint8_t* dst[]={reinterpret_cast<std::uint8_t*>(self.pixels_+viewport.y*1920+viewport.x)};int stride[]={1920*4};sws_scale(self.scaler_,frame->data,frame->linesize,0,frame->height,dst,stride);self.fresh_=true;++self.frames;pthread_mutex_unlock(&self.lock_);
     const auto convertTime=sceKernelGetProcessTime()-convertStart;++self.gpuCalls;self.gpuUs+=convertTime;if(convertTime>self.gpuMaxUs.load())self.gpuMaxUs=convertTime;}
    av_frame_unref(frame);
@@ -755,7 +785,8 @@ void* Media::output(void* context) {
 #ifdef OPENNOW_PS4
  raisePriority(400);
 #endif
- while(self.running_){self.audioReceiver_.pop(block);self.updateAudioStats();
+ unsigned blocks=0;
+ while(self.running_){self.audioReceiver_.pop(block);if(!(++blocks&7))self.updateAudioStats();
   if(self.audioOutput_.write(block)<0){++self.audioOutputErrors;sceKernelUsleep(5000);}
  }
  return nullptr;
