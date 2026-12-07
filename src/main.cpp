@@ -170,9 +170,13 @@ opennow::ui::ProfileCard profileCards[16]{};
 unsigned profileCount=0,profileSelected=0,profileMode=0,profileOption=0,profileKey=0;
 #ifdef OPENNOW_HOST_PREVIEW
 std::atomic_bool profileChooser{false};
+std::atomic_bool startupIntro{false};
 #else
 std::atomic_bool profileChooser{true};
+std::atomic_bool startupIntro{true};
 #endif
+std::uint64_t startupIntroStartUs=0;
+bool startupIntroReleasePending=false;
 char profilePin[5]{},profileMessage[128]{};
 char activeProfileId[33]{};
 unsigned profileReturnMode=0;
@@ -1307,8 +1311,25 @@ bool draw(ps5::demo::Canvas& c) noexcept {
     }
     pthread_mutex_lock(&viewMutex);publishedPad=gamePad;pthread_mutex_unlock(&viewMutex);
     const auto screenNow=[&]{return opennow::ui::screenFor({v,cv,lv,section,streaming,sessionOwned,streamFailed,searchInput.open,detailOpen,&rv});};
+    bool introShowing=startupIntro.load();
+    if(introShowing) {
+        if(!startupIntroStartUs)startupIntroStartUs=now;
+        // Match the reference startup animation: let it play through before profiles.
+        if(now>=startupIntroStartUs&&now-startupIntroStartUs>=9000000ULL) {
+            startupIntro.store(false);startupIntroStartUs=0;startupIntroReleasePending=true;introShowing=false;
+        }
+    } else startupIntroStartUs=0;
     Screen screen=screenNow();
-    if(profileChooser.load())screen=Screen::profiles;
+    if(introShowing)screen=Screen::intro;
+    else if(profileChooser.load())screen=Screen::profiles;
+    if(introShowing) {
+        // A held controller button used to launch the app must not skip the opener.
+        pressed=0;
+    } else if(startupIntroReleasePending) {
+        // Require a release after the opener so a held launch button cannot activate a profile.
+        if(data.buttons==0)startupIntroReleasePending=false;
+        else pressed=0;
+    }
     if(!streaming&&screen==Screen::launching&&
        ((pressed&PS5_PAD_BUTTON_CIRCLE)||physicalCirclePressed)) {
         // Circle leaves the queue/launch page; unlike the general close-app action, this
@@ -1584,7 +1605,7 @@ bool draw(ps5::demo::Canvas& c) noexcept {
             }
         }
     }
-    screen=keyboard.open?Screen::keyboard:screenNow();
+    screen=keyboard.open?Screen::keyboard:startupIntro.load()?Screen::intro:profileChooser.load()?Screen::profiles:screenNow();
     if(confirmSignOut&&screen!=Screen::settings)confirmSignOut=false;
     const bool overlay=streaming&&(keyboard.open||launcher.active);
     static bool previousOverlay=false,previousOverlayReady=false,previousStreaming=false;
@@ -1715,6 +1736,8 @@ bool draw(ps5::demo::Canvas& c) noexcept {
 #ifdef OPENNOW_PS4
         ,perfLogWanted,endShortcut,shortcutRecording,shortcutNote,streamNote,unplayable,videoStatsWanted,gpuDrawWanted,
         opennow::ps4gpu::status()
+#else
+        ,false,0,0,"",nullptr,false,true,true,""
 #endif
         ,languageArabic
 #ifdef OPENNOW_PS4
@@ -1744,9 +1767,12 @@ bool previewFetch(void*,const char* url,unsigned char* buffer,std::size_t capaci
 int main(int argc,char** argv) {
     launchArgs=opennow::forwarder::parseLaunchArgs(argc,argv);
     forwardLaunchMode.store(launchArgs.status!=opennow::forwarder::LaunchArgsStatus::none);
+    if(forwardLaunchMode.load())startupIntro.store(false);
 #ifdef OPENNOW_HOST_PREVIEW
     const char* scene=std::getenv("OPENNOW_PREVIEW_SCENE");
     const std::string_view name(scene?scene:"library");
+    if(name=="intro"||name=="intro-ar")startupIntro.store(true);
+    if(name=="intro-ar")languageArabic=true;
     const auto game=[](opennow::CloudView& view,unsigned i,const char* title,const char* store,const char* art,const char* hero,bool owned){
         auto& g=view.games[i];
         std::snprintf(g.id,sizeof(g.id),"%u",100+i);

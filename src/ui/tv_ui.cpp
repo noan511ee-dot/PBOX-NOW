@@ -522,7 +522,9 @@ void pageTile(Canvas& c, float x, float y, bool loading) {
 struct GridLayout { float x, y, stepX, stepY, clip; unsigned columns; };
 void posterGrid(Canvas& c, const Model& m, const CloudView& v, unsigned focus, const GridLayout& g) {
     const unsigned focusRow=focus/g.columns, top=focusRow>0?focusRow-1:0;
-    const bool pageTileShown=v.hasNext||v.state==CloudState::loading;
+    // Page boundaries are traversed by navigation; show only a temporary loader,
+    // not a separate "Next page" card that looks like another manual action.
+    const bool pageTileShown=v.state==CloudState::loading;
     const unsigned slots=v.count+(pageTileShown?1:0), rows=(slots+g.columns-1)/g.columns;
     const std::uint32_t section=static_cast<std::uint32_t>(m.section);
     constexpr float rowOmega=22;
@@ -604,7 +606,7 @@ void landscapePageCard(Canvas& c, float x, float y, bool loading, bool failed) {
 }
 void landscapeGrid(Canvas& c, const Model& m, const CloudView& v) {
     const unsigned columns=gridColumns(m.section);
-    const bool hasPage=v.hasNext||v.state==CloudState::loading;
+    const bool hasPage=v.state==CloudState::loading;
     const unsigned slots=v.count+(hasPage?1:0);
     if(!slots)return;
     const unsigned rows=(slots+columns-1)/columns;
@@ -2190,6 +2192,35 @@ void renderStreamNote(Canvas& c, const char* text) noexcept {
 }
 
 namespace {
+void introScreen(Canvas& c,const Model& m) {
+    if(m.motion)m.motion->keepAlive();
+    const float t=m.motion?static_cast<float>(m.motion->seconds()):0.0f;
+    c.rectangle(0,0,1920,1080,shell);
+    // A quiet, animated particle field echoes the supplied startup video without
+    // copying its platform marks or user interface.
+    for(unsigned i=0;i<54;++i) {
+        const float x=static_cast<float>((i*307U+113U)%1920U);
+        const float base=static_cast<float>((i*173U+61U)%1080U);
+        const float y=std::fmod(base+t*(8.0f+(i%5)*2.4f),1120.0f)-20.0f;
+        const float pulse=0.5f+0.5f*std::sin(t*1.35f+i*0.71f);
+        c.disc(x,y,1.1f+(i%3)*0.55f,i%4?mint:accent,static_cast<unsigned>(35+pulse*85));
+    }
+    const float pulse=0.5f+0.5f*std::sin(t*1.7f);
+    c.disc(960,420,155+14*pulse,accent,10);
+    c.ring(960,420,82+13*pulse,2.5f,accent,80+static_cast<unsigned>(70*pulse));
+    c.ring(960,420,111+19*pulse,2.0f,mint,38+static_cast<unsigned>(54*pulse));
+    c.disc(960,420,68,rgb(0x111A12));
+    c.ring(960,420,68,2.0f,accent,210);
+    c.roundRect(940,404,40,32,12,accent,230);
+    c.roundRect(953,392,14,56,7,accent,230);
+    labelCenter(c,Face::extrabold,36,960,566,"PBOX-NOW",face,0.08f);
+    labelCenter(c,Face::mono,14,960,610,m.arabic?"منصة الألعاب السحابية":"CLOUD GAMING",muted,0.18f);
+    const unsigned alpha=static_cast<unsigned>(125+130*(0.5f+0.5f*std::sin(t*2.4f)));
+    labelCenter(c,Face::semibold,20,960,832,m.arabic?"جارٍ تجهيز الحسابات":"Preparing your profiles",face);
+    c.disc(960,875,3,accent,alpha);
+    labelCenter(c,Face::mono,12,960,1010,m.arabic?"ابدأ جلسة اللعب":"READY WHEN YOU ARE",dim,0.12f);
+}
+
 void profileScreen(Canvas& c,const Model& m) {
     if(m.motion)m.motion->keepAlive();
     c.rectangle(0,0,1920,1080,shell);
@@ -2336,6 +2367,7 @@ void render(Canvas& c, const Model& m) noexcept {
     loadFonts();
     c.resetClip();layer(c,1,0,0);
     switch(m.screen) {
+    case Screen::intro: introScreen(c,m);break;
     case Screen::profiles: profileScreen(c,m);break;
     case Screen::signIn: signIn(c,m);break;
     case Screen::catalogLoading: case Screen::catalogEmpty: case Screen::catalogError: case Screen::grid:

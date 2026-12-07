@@ -15,7 +15,7 @@ namespace opennow::ui {
 enum class Section { library, recent, browse, settings, accounts };
 constexpr unsigned recentCapacity=24;
 enum class Screen {
-    signIn, catalogLoading, catalogEmpty, catalogError, grid, search, detail, settings,
+    intro, signIn, catalogLoading, catalogEmpty, catalogError, grid, search, detail, settings,
     launching, connecting, cleanupFailed, streamEnded, launchFailed, keyboard, profiles
 };
 enum class SettingsPane { stream, display, controller, cache, account, about, network, language };
