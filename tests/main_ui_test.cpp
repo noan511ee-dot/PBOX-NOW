@@ -377,7 +377,10 @@ bool scenarios(ps5::demo::Canvas& canvas) noexcept {
 
     press(PS5_PAD_BUTTON_R1);
     assert(section==Section::settings&&current()==Screen::settings&&!settingsContent);
-    press(PS5_PAD_BUTTON_R1);assert(section==Section::settings);
+    press(PS5_PAD_BUTTON_R1);assert(section==Section::accounts);
+    press(PS5_PAD_BUTTON_CIRCLE);assert(section==Section::library);
+    press(PS5_PAD_BUTTON_R1);press(PS5_PAD_BUTTON_R1);press(PS5_PAD_BUTTON_R1);
+    assert(section==Section::settings);
     press(PS5_PAD_BUTTON_DOWN);assert(settingsPane==SettingsPane::display);
     {
         const auto quality=opennow::settingsFor(StreamProfile::quality);
@@ -496,6 +499,7 @@ bool scenarios(ps5::demo::Canvas& canvas) noexcept {
         row(StreamRow::decoding);
         press(PS5_PAD_BUTTON_LEFT);assert(!draft.hardware()&&!confirmFixed);
         testHardware=true;
+        {const auto saved=publishedDefaults;publishedDefaults=saved==opennow::settingsFor(StreamProfile::quality)?opennow::settingsFor(StreamProfile::smooth):opennow::settingsFor(StreamProfile::quality);testButtons=0;draw(canvas);publishedDefaults=saved;testButtons=0;draw(canvas);}
         const auto experimental=opennow::settingsFor(StreamProfile::experimental);
         draft=experimental;
         press(PS5_PAD_BUTTON_LEFT);
@@ -531,6 +535,7 @@ bool scenarios(ps5::demo::Canvas& canvas) noexcept {
         assert(take(request)==16&&request.settings==opennow::settingsFor(StreamProfile::native_hdr90));
         press(PS5_PAD_BUTTON_SQUARE);
         testHardware=false;
+        {const auto saved=publishedDefaults;publishedDefaults=saved==opennow::settingsFor(StreamProfile::quality)?opennow::settingsFor(StreamProfile::smooth):opennow::settingsFor(StreamProfile::quality);testButtons=0;draw(canvas);publishedDefaults=saved;testButtons=0;draw(canvas);}
 
         row(StreamRow::reset);
         press(PS5_PAD_BUTTON_CROSS);assert(take()==17);
@@ -610,7 +615,7 @@ bool scenarios(ps5::demo::Canvas& canvas) noexcept {
     assert(take()==11&&http.cancelled&&!confirmSignOut);
     http.cancelled=false;
     press(PS5_PAD_BUTTON_CIRCLE);
-    assert(take()==10&&http.cancelled);
+    assert(take()==0&&!http.cancelled);
     http.cancelled=false;
     section=Section::library;
 
@@ -637,7 +642,8 @@ bool scenarios(ps5::demo::Canvas& canvas) noexcept {
     assert(current()==Screen::connecting);
     publishedCloud.state=CloudState::failed;
     assert(current()==Screen::cleanupFailed);
-    press(PS5_PAD_BUTTON_CROSS);press(PS5_PAD_BUTTON_TRIANGLE);
+    press(PS5_PAD_BUTTON_CROSS);assert(take()==22);
+    press(PS5_PAD_BUTTON_TRIANGLE);
     assert(command.load()==0&&!searchInput.open);
     press(PS5_PAD_BUTTON_OPTIONS|PS5_PAD_BUTTON_TOUCH_PAD);
     assert(take()==2&&http.cancelled);
@@ -891,7 +897,7 @@ bool scenarios(ps5::demo::Canvas& canvas) noexcept {
     // A saved-login outage offers sign-out, not application exit (issue #22).
     published.state=State::requesting;published.canSignOut=true;
     press(PS5_PAD_BUTTON_CROSS);assert(command.load()==0);
-    press(PS5_PAD_BUTTON_CIRCLE);assert(take()==11&&http.cancelled);
+    press(PS5_PAD_BUTTON_CIRCLE);assert(take()==0&&!http.cancelled);
     forwardLaunchMode.store(true);http.cancelled=false;
     press(PS5_PAD_BUTTON_CIRCLE);assert(take()==11&&http.cancelled);
     published.canSignOut=false;published.state=State::waiting;http.cancelled=false;
@@ -947,7 +953,7 @@ bool scenarios(ps5::demo::Canvas& canvas) noexcept {
     published.state=State::failed;publishedSession=true;
     assert(current()==Screen::signIn);
     press(PS5_PAD_BUTTON_CIRCLE);
-    assert(take()==10&&http.cancelled);
+    assert(take()==0&&!http.cancelled);
     http.cancelled=false;publishedSession=false;
     press(PS5_PAD_BUTTON_CROSS);
     assert(take()==1);
@@ -956,7 +962,7 @@ bool scenarios(ps5::demo::Canvas& canvas) noexcept {
     assert(command.load()==0&&section==Section::library);
     published.state=State::authenticated;
     press(PS5_PAD_BUTTON_CIRCLE);
-    assert(take()==10&&http.cancelled);
+    assert(take()==0&&!http.cancelled);
     http.cancelled=false;testButtons=0;draw(canvas);
     activeHttp=nullptr;
     std::puts("Native draw controller scenarios passed");

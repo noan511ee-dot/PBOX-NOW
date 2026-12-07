@@ -9,8 +9,27 @@
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 
 namespace opennow::video {
+namespace ps4_detail {
+// Validate linear 4:2:0 surface geometry without touching decoder/SCE state.
+inline bool validOutputSurface(unsigned width,unsigned height,unsigned pitch,
+                               unsigned pitchBytes,unsigned format,std::size_t capacity,
+                               std::size_t& surfaceBytes) noexcept {
+ surfaceBytes=0;
+ if(format!=0||width<16||height<16||!pitch||!pitchBytes||pitchBytes<width||pitchBytes<pitch||
+    pitchBytes%pitch||pitchBytes/pitch>2)return false;
+ const auto max=std::numeric_limits<std::size_t>::max();
+ const std::size_t row=pitchBytes,rows=height,chromaRows=rows/2+rows%2;
+ if(rows>max/row||chromaRows>max/row)return false;
+ const std::size_t luma=row*rows,chroma=row*chromaRows;
+ if(chroma>max-luma)return false;
+ surfaceBytes=luma+chroma;
+ return surfaceBytes<=capacity;
+}
+}
+
 class Ps4VideoDecoder {
 public:
  enum class Codec { h264, hevc };
@@ -82,7 +101,7 @@ private:
  }
  unsigned sampleLayout(const std::uint8_t* luma,unsigned width,unsigned height,unsigned pitch,unsigned samples,unsigned bytes) noexcept;
  // A valid output's picture checked and handed out (frees the oldest pipelined input).
- struct Output { void* buffer; unsigned width,height,pitch,pitchBytes,frameFormat; };
+ struct Output { void* buffer; std::size_t bufferSize; unsigned width,height,pitch,pitchBytes,frameFormat; };
  Result settle(const Output&,Picture& out) noexcept;
  Result offerSlot(unsigned& offered) noexcept;
  Memory compute_,gpu_,shared_,input_,pictures_;

@@ -12,11 +12,11 @@
 
 namespace opennow::ui {
 // Order is the top navigation order; L1/R1 step through it.
-enum class Section { library, recent, browse, settings };
+enum class Section { library, recent, browse, settings, accounts };
 constexpr unsigned recentCapacity=24;
 enum class Screen {
     signIn, catalogLoading, catalogEmpty, catalogError, grid, search, detail, settings,
-    launching, connecting, cleanupFailed, streamEnded, launchFailed, keyboard
+    launching, connecting, cleanupFailed, streamEnded, launchFailed, keyboard, profiles
 };
 enum class SettingsPane { stream, display, controller, cache, account, about, network, language };
 constexpr unsigned gridColumns(Section section) noexcept {return section==Section::library||section==Section::recent?7:10;}
@@ -33,6 +33,7 @@ struct HomeTile {
     char titleId[10]{};
     Game game{};
 };
+struct ProfileCard { char id[33]{}; char name[65]{}; bool hasPin=false; };
 
 struct Inputs {
     const View& login;
@@ -117,6 +118,10 @@ struct Model {
     bool gpuDraw=true;                  // Settings > Display & audio > Draw the screen with the GPU (next start)
     const char* screenDrawing="";       // what draws the screen in this run, and why
     bool arabic=false;                  // Dynamic UI language, persisted in settings_file.hpp
+    const ProfileCard* profileCards=nullptr;
+    unsigned profileCount=0, profileSelected=0, profileMode=0, profilePinLength=0;
+    unsigned profileOption=0, profileKey=0;
+    const char* profileMessage="";
 };
 void render(ps5::demo::Canvas& canvas, const Model& model) noexcept;
 struct Overlay { const StreamKeyboard& keyboard; bool launcher; unsigned speed; bool inputReady; const char* server=""; const char* note=nullptr; };

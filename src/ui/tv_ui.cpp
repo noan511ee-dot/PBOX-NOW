@@ -264,9 +264,11 @@ void hintRow(Canvas& c, const Hint* items, unsigned count, float x, float cy=hin
 const char* tr(const Model& m, const char* en) {
     if(!m.arabic)return en;
     struct Pair { const char* e; const char* a; };
-    static constexpr Pair pairs[]={{"HOME","الرئيسية"},{"LIBRARY","مكتبتي"},{"RECENT","الأخيرة"},{"GAMES","الألعاب"},{"SETTINGS","الإعدادات"},
+    static constexpr Pair pairs[]={{"HOME","الرئيسية"},{"LIBRARY","مكتبتي"},{"RECENT","الأخيرة"},{"GAMES","الألعاب"},{"SETTINGS","الإعدادات"},{"ACCOUNTS","الحسابات"},
         {"Streaming","البث"},{"Display & audio","الشاشة والصوت"},{"Input & controllers","الإدخال ووحدات التحكم"},{"Cover art & cache","الأغلفة والتخزين"},{"Account","الحساب"},{"Network","الشبكة"},{"Language","اللغة"},
+        {"ACCOUNTS","الحسابات"},
         {"English","English"},{"Arabic","العربية"},{"Close app","إغلاق التطبيق"},{"Select","اختيار"},{"Sections","الأقسام"},{"All","الكل"},{"See all","عرض الكل"},
+        {"Profiles could not be read","تعذرت قراءة الحسابات"},{"Profile renamed","تم تغيير اسم الملف"},{"Could not rename profile","تعذر تغيير الاسم"},{"Could not add profile","تعذرت إضافة الحساب"},{"Incorrect PIN","الرقم السري غير صحيح"},{"PIN saved","تم حفظ الرقم السري"},{"Could not save PIN","تعذر حفظ الرقم السري"},{"PIN removed","تمت إزالة الرقم السري"},{"Could not remove PIN","تعذرت إزالة الرقم السري"},{"Rename keyboard unavailable","لوحة إعادة التسمية غير متاحة"},{"Rename is available on PS4 keyboard","إعادة التسمية متاحة بلوحة PS4"},{"Switch to another profile before deleting this one","بدّل إلى حساب آخر قبل حذف هذا الحساب"},{"Profile deleted","تم حذف الملف الشخصي"},{"Could not delete profile","تعذر حذف الملف الشخصي"},
         {"Settings","الإعدادات"},{"Saved on this PS4","تم الحفظ على هذا الجهاز"}};
     for(const auto& p:pairs)if(std::strcmp(en,p.e)==0)return p.a;
     return en;
@@ -276,11 +278,11 @@ void topNavigation(Canvas& c, const Model& m) {
     struct Destination { const char* name; Section section; };
     // Home shows recent games; Library is the NVIDIA-owned catalog.
     const Destination items[]={{tr(m,"HOME"),Section::recent},{tr(m,"GAMES"),Section::browse},
-        {tr(m,"LIBRARY"),Section::library},{tr(m,"SETTINGS"),Section::settings}};
+        {tr(m,"LIBRARY"),Section::library},{tr(m,"SETTINGS"),Section::settings},{tr(m,"ACCOUNTS"),Section::accounts}};
     const auto navIndex=[](Section s) {
-        return s==Section::recent?0:s==Section::browse?1:s==Section::library?2:3;
+        return s==Section::recent?0:s==Section::browse?1:s==Section::library?2:s==Section::settings?3:4;
     };
-    constexpr float first=674, step=180, pillX=557, pillW=1196, pillY=27, pillH=66, tabW=176, tabH=54;
+    constexpr float first=795, step=180, pillX=557, pillW=1196, pillY=27, pillH=66, tabW=176, tabH=54;
     const float active=follow(m,motionKey(navAnim),static_cast<float>(navIndex(m.section)),30,0.001f);
     c.roundRect(pillX,pillY,pillW,pillH,33,black,165);
     c.roundRect(pillX,pillY,pillW,pillH,33,face,10);
@@ -290,7 +292,7 @@ void topNavigation(Canvas& c, const Model& m) {
     c.roundRect(ax,pillY+6,tabW,tabH,27,rgb(0x17330A),240);
     c.roundRectStroke(ax,pillY+6,tabW,tabH,27,1,accent,70);
     c.roundRect(ax+tabW/2-44,pillY+pillH-9,88,3,1.5f,accent,130);
-    for(unsigned i=0;i<4;++i)
+    for(unsigned i=0;i<5;++i)
         labelCenter(c,Face::extrabold,22,first+i*step,pillY+pillH/2,items[i].name,items[i].section==m.section?accent:muted,0.02f);
 }
 
@@ -2186,6 +2188,77 @@ void renderStreamNote(Canvas& c, const char* text) noexcept {
     c.resetClip();layer(c,1,0,0);
     notePill(c,64,40,text);
 }
+
+namespace {
+void profileScreen(Canvas& c,const Model& m) {
+    if(m.motion)m.motion->keepAlive();
+    c.rectangle(0,0,1920,1080,shell);
+    for(unsigned i=0;i<36;++i) {
+        const float phase=m.motion?static_cast<float>(m.motion->seconds()):0.0f;
+        const float x=static_cast<float>((i*307U+113U)%1920U);
+        const float y=static_cast<float>((i*173U+61U)%1080U)+std::sin(phase*0.35f+i)*8.0f;
+        c.disc(x,y,1.5f+(i%3)*0.6f,i%4?mint:accent,75+(i%5)*30);
+    }
+    c.roundRect(0,0,1920,210,0,black,45);
+    const char* title=m.profileMode==0?(m.arabic?"اختر الملف الشخصي":"Choose a profile"):
+        m.profileMode==1?(m.arabic?"أدخل الرقم السري":"Enter your PIN"):
+        m.profileMode==2?(m.arabic?"خيارات الملف الشخصي":"Profile options"):
+        m.profileMode==3?(m.arabic?"تعيين رقم سري":"Set a PIN"):
+        (m.arabic?"حذف الملف الشخصي؟":"Delete this profile?");
+    labelCenter(c,Face::extrabold,42,960,124,title,face);
+    if(m.profileMode==0) {
+        const unsigned page=m.profileSelected/6,first=page*6,last=std::min(m.profileCount,first+6);
+        const unsigned count=last-first;
+        const unsigned tiles=count+(m.profileCount<16?1U:0U);
+        const float start=960.0f-(tiles?tiles-1:0)*142.0f;
+        for(unsigned i=first;i<last;++i) {
+            const float cx=start+(i-first)*284.0f,cy=510;
+            const bool selected=i==m.profileSelected;
+            c.disc(cx,cy,81,selected?rgb(0x19340D):rgb(0x111A12));
+            c.ring(cx,cy,80,selected?5:2,selected?accent:face,selected?255:60);
+            c.disc(cx,cy,61,rgb(0x263426));
+            char initial[2]{m.profileCards[i].name[0],0};
+            if(initial[0]>='a'&&initial[0]<='z')initial[0]=static_cast<char>(initial[0]-32);
+            labelCenter(c,Face::extrabold,42,cx,cy,initial,face);
+            labelCenter(c,Face::semibold,22,cx,cy+118,m.profileCards[i].name,selected?accent:muted);
+            if(m.profileCards[i].hasPin)labelCenter(c,Face::mono,13,cx,cy+148,m.arabic?"محمي برقم سري":"PIN protected",dim);
+        }
+        if(m.profileCount<16) {
+            const float cx=start+count*284.0f,cy=510;
+            const bool selected=m.profileSelected==m.profileCount;
+            c.disc(cx,cy,81,selected?rgb(0x19340D):rgb(0x111A12));c.ring(cx,cy,80,selected?5:2,selected?accent:face,selected?255:60);
+            labelCenter(c,Face::semibold,68,cx,cy,"+",selected?accent:face);
+            labelCenter(c,Face::semibold,22,cx,cy+118,m.arabic?"إضافة مستخدم":"Add User",selected?accent:muted);
+        }
+        labelCenter(c,Face::semibold,18,960,826,m.arabic?"OPTIONS لإدارة الملف الشخصي":"OPTIONS for profile settings",dim);
+    } else if(m.profileMode==1||m.profileMode==3) {
+        labelCenter(c,Face::semibold,22,960,250,m.profileMode==1?(m.arabic?"أدخل الأرقام الأربعة للمتابعة":"Enter the 4-digit PIN to continue"):
+            (m.arabic?"اختر رقمًا سريًا من أربعة أرقام":"Choose a new 4-digit PIN"),muted);
+        const float pinX=828;
+        for(unsigned i=0;i<4;++i){c.ring(pinX+i*88,330,13,3,i<m.profilePinLength?accent:face,180);if(i<m.profilePinLength)c.disc(pinX+i*88,330,6,accent);}
+        static constexpr char keys[]="123456789<0C";
+        for(unsigned i=0;i<12;++i){const unsigned row=i/3,col=i%3;const float x=780+col*180,y=420+row*90;const bool selected=i==m.profileKey;
+            c.roundRect(x,y,140,68,22,selected?rgb(0x19340D):sheetFill,selected?230:190);c.roundRectStroke(x,y,140,68,22,2,selected?accent:face,selected?210:70);
+            const char text[2]={keys[i],0};labelCenter(c,Face::extrabold,28,x+70,y+34,text,selected?accent:face);
+        }
+    } else if(m.profileMode==2) {
+        static constexpr const char* en[]={"Set / change PIN","Remove PIN","Rename profile","Delete profile"};
+        static constexpr const char* ar[]={"تعيين / تغيير الرقم السري","إزالة الرقم السري","تغيير اسم الملف","حذف الملف الشخصي"};
+        const unsigned count=m.profileCards&&m.profileCards[m.profileSelected].hasPin?4:3;
+        for(unsigned i=0;i<count;++i){const unsigned idx=m.profileCards[m.profileSelected].hasPin?i:i==0?0:i==1?2:3;const float y=390+i*92;const bool sel=i==m.profileOption;
+            c.roundRect(500,y,920,68,20,sel?rgb(0x19340D):sheetFill,220);c.roundRectStroke(500,y,920,68,20,1,sel?accent:face,sel?180:55);
+            label(c,Face::semibold,24,548,y+34,m.arabic?ar[idx]:en[idx],sel?accent:face);
+        }
+    } else {
+        labelCenter(c,Face::extrabold,29,960,470,m.profileMode==4?(m.arabic?"سيتم حذف بيانات هذا المستخدم":"This profile data will be removed"):(m.arabic?"تعذر تنفيذ العملية":"The operation could not be completed"),muted);
+        if(m.profileMode==4)labelCenter(c,Face::semibold,20,960,550,m.arabic?"× تأكيد   ○ إلغاء":"X Confirm    O Cancel",face);
+    }
+    if(m.profileMessage&&*m.profileMessage)labelCenter(c,Face::semibold,18,960,902,tr(m,m.profileMessage),coral);
+    labelCenter(c,Face::mono,14,960,1030,m.profileMode==0?(m.arabic?"✕ اختيار   ○ رجوع   OPTIONS خيارات":"X Select   O Back   OPTIONS Options"):
+        (m.profileMode==2?(m.arabic?"✕ تنفيذ   ○ رجوع":"X Select   O Back"):(m.arabic?"الأسهم للتنقل؛ L1/L2/R1/R2/△/□ إدخال مباشر":"D-pad + X, or L1/L2/R1/R2/△/□ direct digits")),dim);
+}
+}
+
 #ifdef OPENNOW_PS4
 void setCircleConfirm(bool circle) noexcept {circleConfirm=circle;}
 #endif
@@ -2202,6 +2275,7 @@ Screen screenFor(const Inputs& in) noexcept {
     if(in.session.launchError)return Screen::launchFailed;
     if(in.searchOpen)return Screen::search;
     if(in.section==Section::settings)return Screen::settings;
+    if(in.section==Section::accounts)return Screen::profiles;
     static const CloudView noRecent=[]{CloudView v;v.state=CloudState::catalog;return v;}();
     const auto& view=catalogFor(in.section,in.session,in.library,in.recent?*in.recent:noRecent);
     if(view.count) {
@@ -2262,6 +2336,7 @@ void render(Canvas& c, const Model& m) noexcept {
     loadFonts();
     c.resetClip();layer(c,1,0,0);
     switch(m.screen) {
+    case Screen::profiles: profileScreen(c,m);break;
     case Screen::signIn: signIn(c,m);break;
     case Screen::catalogLoading: case Screen::catalogEmpty: case Screen::catalogError: case Screen::grid:
         if(m.section==Section::library)libraryScreen(c,m);

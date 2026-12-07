@@ -32,6 +32,7 @@ public:
     explicit Login(Request request, void* context, const char* sessionPath = nullptr) noexcept
         : request_(request), context_(context), sessionPath_(sessionPath) {}
     bool restore(char (&deviceId)[37], std::uint64_t now) noexcept;
+    void selectStoragePath(const char* path) noexcept;
     void begin(const char* deviceId, std::uint64_t now) noexcept;
     void tick(std::uint64_t now) noexcept;
     void tickAsync(std::uint64_t now, Request refreshRequest, void* refreshContext) noexcept;

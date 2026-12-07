@@ -3,6 +3,7 @@
 #include "demo_renderer.hpp"
 #include "gfn.hpp"
 #include "app_storage.h"
+#include "profiles.hpp"
 #include "settings_file.hpp"
 #include "session_file.hpp"
 #include "ui/stream_store.hpp"
@@ -37,10 +38,14 @@
 #include "vendor/qrcodegen.h"
 #include <algorithm>
 #include <atomic>
+#include <cerrno>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <new>
 #include <pthread.h>
+#include <string>
+#include <sys/stat.h>
 #include <string_view>
 extern "C" {
 #include "platform/ps5-pad.h"
@@ -138,7 +143,7 @@ bool padConnected=false;
 char pendingSearch[128]{};
 char shownSearch[128]{};
 // source: 0 Store, 1 Library, 2 Recent (launched from `game`, not by index: the list reorders on launch).
-struct Request { int index=-1; int source=-1; int direction=1; bool hasSettings=false; opennow::StreamSettings settings{}; char region[opennow::regionNameSize]{}; unsigned regionRequest=0; opennow::Game game{}; };
+struct Request { int index=-1; int source=-1; int direction=1; bool hasSettings=false; opennow::StreamSettings settings{}; char region[opennow::regionNameSize]{}; unsigned regionRequest=0; opennow::Game game{}; char profileId[33]{}; };
 Request pendingRequest;
 char pendingRegion[opennow::regionNameSize]{};
 bool regionPending=false;
@@ -160,8 +165,57 @@ std::atomic_bool tileCancel{false};
 std::atomic_bool tileRunning{false};
 bool confirmSignOut=false;
 opennow::StreamSettings draft{};
+profiles::Store* profileStore=nullptr;
+opennow::ui::ProfileCard profileCards[16]{};
+unsigned profileCount=0,profileSelected=0,profileMode=0,profileOption=0,profileKey=0;
+#ifdef OPENNOW_HOST_PREVIEW
+std::atomic_bool profileChooser{false};
+#else
+std::atomic_bool profileChooser{true};
+#endif
+char profilePin[5]{},profileMessage[128]{};
+char activeProfileId[33]{};
+unsigned profileReturnMode=0;
+void refreshProfileCards() noexcept {
+    if(!profileStore)return;
+    std::vector<profiles::Entry> entries;
+    if(!profileStore->list(entries)){profileCount=0;std::snprintf(profileMessage,sizeof(profileMessage),"Profiles could not be read");return;}
+    profileCount=std::min<unsigned>(static_cast<unsigned>(entries.size()),16);
+    for(unsigned i=0;i<profileCount;++i){std::snprintf(profileCards[i].id,sizeof(profileCards[i].id),"%s",entries[i].id.c_str());std::snprintf(profileCards[i].name,sizeof(profileCards[i].name),"%s",entries[i].name.c_str());profileCards[i].hasPin=entries[i].hasPin;}
+    if(profileSelected>profileCount)profileSelected=profileCount;
+}
+int initializeProfiles() noexcept {
+    profileStore=new(std::nothrow) profiles::Store(std::string(OPENNOW_SANDBOX_STORAGE_ROOT)+"/profiles");
+    if(!profileStore)return ENOMEM;
+    std::vector<profiles::Entry> entries;
+    if(!profileStore->list(entries))return EIO;
+    if(entries.empty()) {
+        char legacy[5][320]{};
+        constexpr const char* names[]={"account.bin","settings.bin","session.bin","recent.bin","favorites.bin"};
+        for(unsigned i=0;i<5;++i)std::snprintf(legacy[i],sizeof(legacy[i]),"%s/%s",opennow_storage_root(),names[i]);
+        std::string id;
+        if(!profileStore->create("Player 1","",id))return EIO;
+        opennow_set_active_profile(id.c_str());
+        for(unsigned i=0;i<5;++i) {
+            struct stat st{};
+            if(::lstat(legacy[i],&st)!=0)continue;
+            if(!S_ISREG(st.st_mode)||S_ISLNK(st.st_mode))return EIO;
+            FILE* in=std::fopen(legacy[i],"rb");FILE* out=std::fopen(opennow_storage_file(names[i]),"wb");
+            if(!in||!out){if(in)std::fclose(in);if(out)std::fclose(out);return EIO;}
+            unsigned char buffer[4096];bool ok=true;
+            for(;;){const std::size_t n=std::fread(buffer,1,sizeof(buffer),in);if(n&&std::fwrite(buffer,1,n,out)!=n){ok=false;break;}if(n<sizeof(buffer)){if(std::ferror(in))ok=false;break;}}
+            if(std::fclose(in)!=0)ok=false;
+            if(std::fclose(out)!=0)ok=false;
+            if(!ok)return EIO;
+        }
+    }
+    refreshProfileCards();
+    if(!profileCount)return EIO;
+    opennow_set_active_profile(profileCards[0].id);
+    return 0;
+}
 #ifdef OPENNOW_PS4
-enum class ImeTarget { none, search, game };
+enum class ImeTarget { none, search, game, profileName };
 ImeTarget imeTarget=ImeTarget::none;
 std::string pendingTyping;     // PS4 keyboard text, sent to the game as key taps as the queue allows
 // A character as a tap on the on-screen keyboard's US layout (false: no such key).
@@ -238,6 +292,20 @@ int takeCommand(Request& payload) noexcept {
     payload=pendingRequest;pendingRequest=Request{};
     pthread_mutex_unlock(&viewMutex);
     return action;
+}
+void queueProfileSelection(unsigned index) noexcept {
+    if(index>=profileCount)return;
+    Request request;
+    std::snprintf(request.profileId,sizeof(request.profileId),"%s",profileCards[index].id);
+    char path[384];std::snprintf(path,sizeof(path),"%s/profiles/%s/settings.bin",opennow_storage_root(),request.profileId);
+    opennow::settingsFile::Saved saved;
+    if(opennow::settingsFile::load(path,saved)==opennow::settingsFile::Status::loaded)
+        languageArabic=saved.language==opennow::settingsFile::Language::arabic;
+    else languageArabic=false;
+    submit(23,request);
+    profileChooser.store(false);
+    profileMode=0;profilePin[0]=0;profileMessage[0]=0;
+    section=Section::library;
 }
 bool acceptSettings(const opennow::StreamSettings& settings) noexcept {
     return opennow::validateSettings(settings)==opennow::SettingsError::none&&opennow::gpu::settingsAvailable(settings);
@@ -479,10 +547,8 @@ void* worker(void*) {
 #ifndef OPENNOW_HOST_PREVIEW
     static opennow::Stream stream(media);
 #endif
-    opennow::View restoring; restoring.state=State::requesting;
-    std::snprintf(restoring.message,sizeof(restoring.message),"Checking saved NVIDIA login...");
-    publish(restoring);
-    login.restore(id,sceKernelGetProcessTime()/1000000);
+    opennow::View waitingForProfile;waitingForProfile.state=State::idle;publish(waitingForProfile);
+    bool profileActive=false;
     bool catalogLoaded=false,streamAttempted=false,skipCatalogRecovery=false;
     bool signalingRecoveryAttempted=false;
     std::uint64_t streamGeneration=0;
@@ -543,6 +609,29 @@ void* worker(void*) {
     for (;;) {
         Request request;
         const int action=takeCommand(request);
+        if(action==23) {
+            if(*cloud.session().id||cloud.view().state==CloudState::starting||cloud.view().state==CloudState::queued||cloud.view().state==CloudState::ready) {
+                profileChooser.store(true);
+            } else if(profiles::Store::validId(request.profileId)) {
+                opennow_set_active_profile(request.profileId);
+                login.selectStoragePath(opennow_storage_file("account.bin"));
+                cloud.reset();catalogLoaded=false;streamAttempted=false;streamFailure[0]=0;accountTier[0]=0;signOutCleanupFailed=false;
+                store.load(OPENNOW_SETTINGS_PATH,opennow::gpu::bestSettings(),artworkStart,opennow::gpu::settingsAvailable);
+                cloud.selectRegion(store.saved.region);launchSettings=store.defaults;
+                pthread_mutex_lock(&viewMutex);
+                std::snprintf(activeProfileId,sizeof(activeProfileId),"%s",request.profileId);
+                publishedDefaults=store.defaults;publishedSettings=store.info;publishedLaunch=store.defaults;
+                publishedCloud=cloud.view();publishedLibrary=cloud.library();
+                pthread_mutex_unlock(&viewMutex);
+                loadRecent();
+                opennow::View restoring;restoring.state=State::requesting;
+                std::snprintf(restoring.message,sizeof(restoring.message),"Checking saved NVIDIA login...");publish(restoring);
+                login.restore(id,sceKernelGetProcessTime()/1000000);
+                profileActive=true;
+            }
+        }
+        if(action==10){ps5::demo::requestStop();return nullptr;}
+        if(!profileActive){sceKernelUsleep(10000);continue;}
         if(action==10||action==11||action==18) {
             skipCatalogRecovery=action==18;
             forwardPending=false;forwardLaunchMode.store(false);
@@ -1032,6 +1121,10 @@ bool draw(ps5::demo::Canvas& c) noexcept {
             if(*searchInput.text)pressed|=PS5_PAD_BUTTON_OPTIONS;   // the dialog's Search key runs it
         }
         if(ime==opennow::ps4hid::Ime::done&&imeTarget==ImeTarget::game)pendingTyping+=imeText;
+        if(ime==opennow::ps4hid::Ime::done&&imeTarget==ImeTarget::profileName&&profileStore&&profileSelected<profileCount) {
+            if(profileStore->rename(profileCards[profileSelected].id,imeText)){refreshProfileCards();std::snprintf(profileMessage,sizeof(profileMessage),"Profile renamed");}
+            else std::snprintf(profileMessage,sizeof(profileMessage),"Could not rename profile");
+        }
         if(ime==opennow::ps4hid::Ime::done||ime==opennow::ps4hid::Ime::cancelled)imeTarget=ImeTarget::none;
     }
     const bool imeBusy=opennow::ps4hid::imeActive();
@@ -1197,6 +1290,7 @@ bool draw(ps5::demo::Canvas& c) noexcept {
     pthread_mutex_lock(&viewMutex);publishedPad=gamePad;pthread_mutex_unlock(&viewMutex);
     const auto screenNow=[&]{return opennow::ui::screenFor({v,cv,lv,section,streaming,sessionOwned,streamFailed,searchInput.open,detailOpen,&rv});};
     Screen screen=screenNow();
+    if(profileChooser.load())screen=Screen::profiles;
     if(!streaming&&screen==Screen::launching&&
        ((pressed&PS5_PAD_BUTTON_CIRCLE)||physicalCirclePressed)) {
         // Circle leaves the queue/launch page; unlike the general close-app action, this
@@ -1210,7 +1304,83 @@ bool draw(ps5::demo::Canvas& c) noexcept {
     if(screen!=Screen::detail)detailOpen=false;
     if(screen!=Screen::settings){confirmSignOut=confirmClear=confirmFixed=false;numberEdit={};}
     const bool topLevel=screen==Screen::grid||screen==Screen::catalogEmpty||screen==Screen::catalogError||
-                        screen==Screen::catalogLoading||screen==Screen::settings;
+                        screen==Screen::catalogLoading||screen==Screen::settings||screen==Screen::profiles;
+    if(screen==Screen::profiles&&!searchInput.open) {
+        const auto back=[&] {if(profileMode==1){profileMode=0;profileReturnMode=0;profilePin[0]=0;}else if(profileMode==3||profileMode==4)profileMode=2;else if(profileMode==2){profileMode=0;profileOption=0;}else if(section==Section::accounts){profileChooser.store(false);section=Section::library;}};
+        if(pressed&PS5_PAD_BUTTON_CIRCLE)back();
+        if(profileMode==0) {
+            const int max=static_cast<int>(std::min(profileCount,16U));
+            if(pressed&(PS5_PAD_BUTTON_LEFT|PS5_PAD_BUTTON_L1))profileSelected=profileSelected?profileSelected-1:static_cast<unsigned>(max);
+            if(pressed&(PS5_PAD_BUTTON_RIGHT|PS5_PAD_BUTTON_R1))profileSelected=profileSelected<static_cast<unsigned>(max)?profileSelected+1:0;
+            if((pressed&PS5_PAD_BUTTON_OPTIONS)&&profileSelected<profileCount) {
+                profileOption=0;profilePin[0]=0;
+                if(profileCards[profileSelected].hasPin){profileReturnMode=2;profileMode=1;profileKey=0;}
+                else profileMode=2;
+            }
+            if((pressed&PS5_PAD_BUTTON_CROSS)&&profileSelected==profileCount&&profileCount<16&&profileStore) {
+                char name[65];std::string id;std::snprintf(name,sizeof(name),"Player %u",profileCount+1);
+                if(profileStore->create(name,"",id)){refreshProfileCards();profileSelected=profileCount?profileCount-1:0;queueProfileSelection(profileSelected);}
+                else std::snprintf(profileMessage,sizeof(profileMessage),"Could not add profile");
+            } else if((pressed&PS5_PAD_BUTTON_CROSS)&&profileSelected<profileCount) {
+                if(profileCards[profileSelected].hasPin){profileMode=1;profileReturnMode=0;profileKey=0;profilePin[0]=0;}
+                else queueProfileSelection(profileSelected);
+            }
+        } else if(profileMode==1||profileMode==3) {
+            const auto finishPin=[&] {
+                if(std::strlen(profilePin)!=4)return;
+                if(profileMode==1) {
+                    if(profileStore&&profileStore->verifyPin(profileCards[profileSelected].id,profilePin)) {
+                        profilePin[0]=0;
+                        if(profileReturnMode==2){profileMode=2;profileReturnMode=0;}else queueProfileSelection(profileSelected);
+                    } else {profilePin[0]=0;std::snprintf(profileMessage,sizeof(profileMessage),"Incorrect PIN");}
+                } else {
+                    if(profileStore&&profileStore->setPin(profileCards[profileSelected].id,profilePin)) {refreshProfileCards();std::snprintf(profileMessage,sizeof(profileMessage),"PIN saved");profileMode=2;}
+                    else std::snprintf(profileMessage,sizeof(profileMessage),"Could not save PIN");
+                    profilePin[0]=0;
+                }
+            };
+            const auto digit=[&](char value){const auto n=std::strlen(profilePin);if(n<4){profilePin[n]=value;profilePin[n+1]=0;finishPin();}};
+            if(pressed&PS5_PAD_BUTTON_LEFT)profileKey=(profileKey%3)?profileKey-1:profileKey+2;
+            if(pressed&PS5_PAD_BUTTON_RIGHT)profileKey=(profileKey%3)<2?profileKey+1:profileKey-2;
+            if(pressed&PS5_PAD_BUTTON_UP)profileKey=profileKey>=3?profileKey-3:profileKey+9;
+            if(pressed&PS5_PAD_BUTTON_DOWN)profileKey=profileKey<9?profileKey+3:profileKey-9;
+            if(pressed&PS5_PAD_BUTTON_L1)digit('1');
+            if(pressed&PS5_PAD_BUTTON_L2)digit('2');
+            if(pressed&PS5_PAD_BUTTON_R1)digit('3');
+            if(pressed&PS5_PAD_BUTTON_R2)digit('4');
+            if(pressed&PS5_PAD_BUTTON_TRIANGLE)digit('5');
+            if(pressed&PS5_PAD_BUTTON_SQUARE)digit('6');
+            if(pressed&PS5_PAD_BUTTON_CROSS) {
+                if(profileKey==9){const auto n=std::strlen(profilePin);if(n)profilePin[n-1]=0;}
+                else if(profileKey==11)profilePin[0]=0;
+                else digit(profileKey==10?'0':static_cast<char>('1'+profileKey));
+            }
+        } else if(profileMode==2) {
+            const bool hasPin=profileCards[profileSelected].hasPin;
+            const unsigned count=hasPin?4:3;
+            if(pressed&PS5_PAD_BUTTON_UP)profileOption=profileOption?profileOption-1:count-1;
+            if(pressed&PS5_PAD_BUTTON_DOWN)profileOption=(profileOption+1)%count;
+            if(pressed&PS5_PAD_BUTTON_CROSS) {
+                const unsigned option=hasPin?profileOption:(profileOption==0?0:profileOption+1);
+                if(option==0){profileMode=3;profilePin[0]=0;profileKey=0;}
+                else if(option==1&&hasPin){if(profileStore&&profileStore->setPin(profileCards[profileSelected].id,"")){refreshProfileCards();std::snprintf(profileMessage,sizeof(profileMessage),"PIN removed");}else std::snprintf(profileMessage,sizeof(profileMessage),"Could not remove PIN");}
+                else if(option==(hasPin?2:1)) {
+#ifdef OPENNOW_PS4
+                    if(opennow::ps4hid::imeOpen(u"Rename profile",profileCards[profileSelected].name,false))imeTarget=ImeTarget::profileName;
+                    else std::snprintf(profileMessage,sizeof(profileMessage),"Rename keyboard unavailable");
+#else
+                    std::snprintf(profileMessage,sizeof(profileMessage),"Rename is available on PS4 keyboard");
+#endif
+                } else profileMode=4;
+            }
+        } else if(profileMode==4&&(pressed&PS5_PAD_BUTTON_CROSS)) {
+            pthread_mutex_lock(&viewMutex);const bool active=std::strcmp(activeProfileId,profileCards[profileSelected].id)==0;pthread_mutex_unlock(&viewMutex);
+            if(active)std::snprintf(profileMessage,sizeof(profileMessage),"Switch to another profile before deleting this one");
+            else if(profileStore&&profileStore->remove(profileCards[profileSelected].id)){refreshProfileCards();profileSelected=std::min(profileSelected,profileCount?profileCount-1:0);std::snprintf(profileMessage,sizeof(profileMessage),"Profile deleted");profileMode=0;}
+            else std::snprintf(profileMessage,sizeof(profileMessage),"Could not delete profile");
+        }
+        pressed=0;
+    }
     if(searchInput.open) {
         if(pressed&PS5_PAD_BUTTON_LEFT)searchInput.move(-1,0);
         if(pressed&PS5_PAD_BUTTON_RIGHT)searchInput.move(1,0);
@@ -1258,9 +1428,9 @@ bool draw(ps5::demo::Canvas& c) noexcept {
         submit(19,{});pressed=0;
     } else if(screen==Screen::launchFailed&&(pressed&PS5_PAD_BUTTON_CIRCLE)) {
         submit(19,{});pressed&=~PS5_PAD_BUTTON_CIRCLE;
-    } else if(topLevel&&section!=Section::library&&(pressed&PS5_PAD_BUTTON_CIRCLE)) {
+    } else if(topLevel&&screen!=Screen::profiles&&section!=Section::library&&(pressed&PS5_PAD_BUTTON_CIRCLE)) {
         section=Section::library;pressed=0;
-    } else if(topLevel&&screen!=Screen::settings&&(pressed&PS5_PAD_BUTTON_TRIANGLE)) {
+    } else if(topLevel&&screen!=Screen::settings&&screen!=Screen::profiles&&(pressed&PS5_PAD_BUTTON_TRIANGLE)) {
         searchInput.open=true;section=Section::browse;pressed=0;
     }
     if(sessionOwned&&!streaming&&screen==Screen::cleanupFailed&&(pressed&PS5_PAD_BUTTON_CROSS)) {
@@ -1298,8 +1468,8 @@ bool draw(ps5::demo::Canvas& c) noexcept {
         } else if(topLevel) {
             if((pressed&(PS5_PAD_BUTTON_L1|PS5_PAD_BUTTON_R1))&&!settingsContent) {
                 const int next=static_cast<int>(section)+((pressed&PS5_PAD_BUTTON_R1)?1:-1);
-                section=static_cast<Section>(std::clamp(next,0,static_cast<int>(Section::settings)));
-                if(section!=Section::settings) {
+                section=static_cast<Section>(std::clamp(next,0,static_cast<int>(Section::accounts)));
+                if(section!=Section::settings&&section!=Section::accounts) {
                     const auto& view=opennow::ui::catalogFor(section,cv,lv,rv);
                     if(view.state==CloudState::idle&&!view.count)requestPage(section,0,1);
                 }
@@ -1528,6 +1698,9 @@ bool draw(ps5::demo::Canvas& c) noexcept {
         opennow::ps4gpu::status()
 #endif
         ,languageArabic
+#ifdef OPENNOW_PS4
+        ,profileCards,profileCount,profileSelected,profileMode,static_cast<unsigned>(std::strlen(profilePin)),profileOption,profileKey,profileMessage
+#endif
         });
     return true;
 }
@@ -1723,7 +1896,7 @@ int main(int argc,char** argv) {
     return 0;
 #else
     storageError=opennow::appStorage::initialize();
-    if(!storageError)loadRecent();
+    if(!storageError)storageError=initializeProfiles();
     opennow::gpu::initialize();
 #ifdef OPENNOW_PS4
     if(FILE* f=std::fopen(opennow_storage_file("ui-perf.on"),"rb")){std::fclose(f);perfLogWanted=true;ps5::demo::setPerfLog(true);}
@@ -1755,7 +1928,9 @@ int main(int argc,char** argv) {
     static opennow::art::Cache cache(opennow::art::httpsFetch,nullptr,storageError?nullptr:OPENNOW_ARTWORK_CACHE_PATH);
     {
         opennow::settingsFile::Saved saved;
-        const auto status=opennow::settingsFile::load(OPENNOW_SETTINGS_PATH,saved);
+        char startupSettings[384]{};
+        if(profileCount)std::snprintf(startupSettings,sizeof(startupSettings),"%s/profiles/%s/settings.bin",opennow_storage_root(),profileCards[0].id);
+        const auto status=profileCount?opennow::settingsFile::load(startupSettings,saved):opennow::settingsFile::Status::unreadable;
         // Missing/corrupt/legacy settings deliberately fall back to English on the
         // first screen. Arabic is restored only from a valid v6 language record.
         languageArabic=false;

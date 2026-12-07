@@ -24,6 +24,7 @@ const char *opennow_app_root(void);
 const char *opennow_storage_root(void);
 const char *opennow_app_file(const char *name);
 const char *opennow_storage_file(const char *name);
+void opennow_set_active_profile(const char *id);
 #ifdef __cplusplus
 }
 

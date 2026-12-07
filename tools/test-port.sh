@@ -18,6 +18,8 @@ bash tools/test-forwarder.sh
 
 ${CXX:-c++} -std=c++20 -Wall -Wextra -Werror -O1 -g -fsanitize=address,undefined -Isrc tests/random_test.cpp src/random.cpp -o build/host-tests/random-test
 build/host-tests/random-test
+${CXX:-c++} -std=c++20 -Wall -Wextra -Werror -O1 -g -fsanitize=address,undefined -Isrc tests/profiles_test.cpp tests/host_entropy.cpp src/random.cpp src/profiles.cpp -lmbedcrypto -o build/host-tests/profiles-test
+build/host-tests/profiles-test
 
 python3 tests/socket_test.py
 
@@ -35,7 +37,7 @@ build/host-tests/rumble-output-test
 ${CC:-cc} -O1 -g -fsanitize=address,undefined -c src/vendor/qrcodegen.c -o build/host-tests/qrcode.o
 link_flags=(-Wl,--gc-sections)
 if [[ $(uname -s) == Darwin ]]; then link_flags=(-Wl,-dead_strip); fi
-${CXX:-c++} -std=c++20 -O1 -g -fsanitize=address,undefined -ffunction-sections -fdata-sections -DOPENNOW_HOST_PREVIEW -Isrc "${link_flags[@]}" tests/main_ui_test.cpp tests/host_entropy.cpp src/random.cpp src/demo_renderer.cpp src/ui/font.cpp src/ui/tv_ui.cpp src/ui/artwork.cpp src/cloud.cpp src/gfn.cpp build/host-tests/cJSON.o build/host-tests/qrcode.o -pthread build/host-tests/app-paths.o -o build/host-tests/main-ui-test
+${CXX:-c++} -std=c++20 -O1 -g -fsanitize=address,undefined -ffunction-sections -fdata-sections -DOPENNOW_HOST_PREVIEW -Isrc "${link_flags[@]}" tests/main_ui_test.cpp tests/host_entropy.cpp src/random.cpp src/demo_renderer.cpp src/ui/font.cpp src/ui/tv_ui.cpp src/ui/artwork.cpp src/cloud.cpp src/gfn.cpp src/profiles.cpp build/host-tests/cJSON.o build/host-tests/qrcode.o -pthread build/host-tests/app-paths.o -lmbedcrypto -o build/host-tests/main-ui-test
 ${CXX:-c++} -std=c++20 -Wall -Wextra -Werror -fsanitize=address,undefined -Isrc tests/settings_file_test.cpp -o build/host-tests/settings-file-test
 build/host-tests/settings-file-test
 ${CXX:-c++} -std=c++20 -Wall -Wextra -Werror -O1 -g -fsanitize=address,undefined -Isrc tests/session_file_test.cpp -o build/host-tests/session-file-test
@@ -106,3 +108,5 @@ for test in nvst_qos_test video_capture_test compressed_queue_test surface_finge
  ${CXX:-c++} -std=c++20 -Wall -Wextra -Werror -fsanitize=address,undefined -Isrc "tests/$test.cpp" -o "build/host-tests/$test"
  "build/host-tests/$test"
 done
+${CXX:-c++} -std=c++20 -Wall -Wextra -Werror -fsanitize=address,undefined -Isrc tests/ps4_video_decoder_surface_test.cpp -o build/host-tests/ps4-video-decoder-surface-test
+build/host-tests/ps4-video-decoder-surface-test

@@ -281,7 +281,7 @@ Ps4VideoDecoder::Result Ps4VideoDecoder::decode(const std::uint8_t* au,std::size
   while(fifoCount_>depth_+(output.valid?1u:0u))retireOldestInput();
  }
  if(!output.valid)return Result::none;
- return settle({output.buffer,output.width,output.height,output.pitch,output.pitchBytes,output.frameFormat},out);
+ return settle({output.buffer,static_cast<std::size_t>(output.bufferSize),output.width,output.height,output.pitch,output.pitchBytes,output.frameFormat},out);
 }
 
 // A pipelined decoder keeps its newest picture until the next unit arrives: when none comes,
@@ -303,16 +303,18 @@ Ps4VideoDecoder::Result Ps4VideoDecoder::drain(Picture& out) noexcept {
   fail(rc?rc:-7);return Result::error;
  }
  if(!output.valid){clearInputs();return Result::none;}   // nothing left inside
- return settle({output.buffer,output.width,output.height,output.pitch,output.pitchBytes,output.frameFormat},out);
+ return settle({output.buffer,static_cast<std::size_t>(output.bufferSize),output.width,output.height,output.pitch,output.pitchBytes,output.frameFormat},out);
 }
 
 Ps4VideoDecoder::Result Ps4VideoDecoder::settle(const Output& output,Picture& out) noexcept {
  unsigned returned=slots;
  for(unsigned i=0;i<slots;++i)if(output.buffer==slotAddress(i)){returned=i;break;}
  const unsigned pitch=output.pitchBytes?output.pitchBytes:output.pitch;   // bytes
+ std::size_t planes=0;
  // Only linear output (format 0) is read here; anything else is an error.
- if(returned==slots||output.frameFormat!=0||!pitch||output.width<16||output.height<16||
-    output.width>pitch||std::size_t(pitch)*output.height*3/2>frameBytes_) {
+ if(returned==slots||!output.buffer||!output.bufferSize||!ps4_detail::validOutputSurface(output.width,output.height,
+    output.pitch?output.pitch:pitch,pitch,output.frameFormat,
+    output.bufferSize<frameBytes_?output.bufferSize:frameBytes_,planes)) {
   if(notes_<8){
    ++notes_;char text[200];
    std::snprintf(text,sizeof(text),"HWDEC picture refused: buffer=%p ours=%d format=%x %ux%u pitch=%u pitchBytes=%u slot=%zu",
@@ -322,7 +324,6 @@ Ps4VideoDecoder::Result Ps4VideoDecoder::settle(const Output& output,Picture& ou
  }
  // The oldest unit still counted made this picture: its input buffer is free again.
  if(depth_>1)retireOldestInput();
- const std::size_t planes=std::size_t(pitch)*output.height*3/2;
  const auto stage=sceKernelGetProcessTime();
  // Drop stale cached lines from this slot's last CPU read. The GPU doesn't need it: it reads
  // memory, and every submission starts by invalidating the GPU's own caches. HEVC's first
