@@ -42,6 +42,8 @@ std::int64_t native(std::int64_t value) {return value<0?static_cast<std::int32_t
 extern "C" {
 // cloud.cpp's network log (src/platform/network_diagnostics.c on the console).
 void opennow_network_note(const char*) {}
+// Drive workerSleep's fallback through the deterministic PS4 sleep mock below.
+int pthread_cond_timedwait(pthread_cond_t*,pthread_mutex_t*,const timespec*) {return EINVAL;}
 int sceKernelOpen(const char* path,int flags,unsigned mode) {std::string mapped;return static_cast<int>(native(::open(mapPath(path,mapped),flags,mode)));}
 std::int64_t sceKernelRead(int fd,void* data,std::size_t size) {return native(::read(fd,data,size));}
 std::int64_t sceKernelWrite(int fd,const void* data,std::size_t size) {return native(::write(fd,data,size));}
@@ -209,7 +211,7 @@ Response Http::request(void*,const char* method,const char* url,const char* body
         auto* root=cJSON_Parse(body);assert(root);
         const auto* request=cJSON_GetObjectItemCaseSensitive(root,"sessionRequestData");
         assert(cJSON_GetObjectItemCaseSensitive(request,"appId")->valueint==42);
-        assert(!std::strcmp(cJSON_GetObjectItemCaseSensitive(request,"networkTestSessionId")->valuestring,"fixture-net"));
+        assert(cJSON_IsNull(cJSON_GetObjectItemCaseSensitive(request,"networkTestSessionId")));
         const auto* features=cJSON_GetObjectItemCaseSensitive(request,"requestedStreamingFeatures");
         assert(cJSON_GetObjectItemCaseSensitive(features,"maxBitrateKbps")->valueint==20000);cJSON_Delete(root);
         if(scenario==5)return reply(R"({"requestStatus":{"statusCode":11},"otherUserSessions":[{"sessionId":"fixture-existing","status":2,"sessionRequestData":{"appId":43}}]})",403);
@@ -242,16 +244,16 @@ static void runScenario(unsigned value) {
     launchArgs=opennow::forwarder::parseLaunchArgs(4,args);forwardLaunchMode.store(true);
     if(scenario==6||scenario==10||launchRecoveryScenario()){launchArgs={};forwardLaunchMode.store(false);}
     worker(nullptr);assert(stopped);
-    if(scenario<=2)assert(launches==1&&lookups==1&&networkTests==1&&catalogs==2&&!sessionLists&&deletes==1&&publishedLaunch==settings);
+    if(scenario<=2)assert(launches==1&&lookups==1&&!networkTests&&catalogs==2&&!sessionLists&&deletes==1&&publishedLaunch==settings);
     if(scenario==1)assert(refreshes==3);
     if(scenario==3)assert(!lookups&&!launches&&catalogs==2&&refreshes==3);
     if(scenario==4)assert(lookups==1&&!launches&&catalogs==2);
     if(scenario==3||scenario==4)assert(!sessionLists&&!networkTests&&!deletes);
-    if(scenario==5)assert(lookups==1&&launches==1&&networkTests==1&&catalogs==2&&!publishedSession&&!sessionLists&&!deletes);
+    if(scenario==5)assert(lookups==1&&launches==1&&!networkTests&&catalogs==2&&!publishedSession&&!sessionLists&&!deletes);
     if(scenario==6)assert(!lookups&&!launches&&!networkTests&&catalogs==2&&!sessionLists&&!deletes);
-    if(scenario==7)assert(launches==1&&lookups==1&&networkTests==1&&deletes==1&&!publishedSession);
+    if(scenario==7)assert(launches==1&&lookups==1&&!networkTests&&deletes==1&&!publishedSession);
     if(scenario==8)assert(signOutStage==6&&deletes==1&&removalAttempts==4);
-    if(scenario==9)assert(launches==1&&lookups==1&&networkTests==1&&sessionLists==3&&recoveryInfos==1&&!deletes);
+    if(scenario==9)assert(launches==1&&lookups==1&&!networkTests&&sessionLists==3&&recoveryInfos==1&&!deletes);
     if(scenario==10)assert(regionStage==2&&manualRegionChecked&&catalogs==2&&!lookups&&!launches&&!networkTests&&!sessionLists&&!deletes);
     if(scenario==11)assert(launchStage==3&&launches==1&&catalogs==2&&!lookups&&!deletes&&!publishedSession);
     if(scenario==12)assert(launchStage==3&&launches==1&&catalogs==2&&!lookups&&!sessionLists&&!deletes&&!publishedSession);

@@ -8,6 +8,7 @@
 #include <pthread.h>
 #include <string>
 #include <vector>
+#include <sys/stat.h>
 #include <unistd.h>
 
 using namespace opennow;
@@ -259,6 +260,10 @@ int main() {
             assert(stats.enabled&&stats.available&&!stats.busy&&!stats.error&&stats.count==1);
             assert(stats.bytes==sizeof(jpeg)+sizeof(art::DiskCache::Header));
         }
+        const auto cachedSlot=temp.root+"/slot-000.bin";
+        struct stat beforeHit{},afterHit{};
+        assert(::stat(cachedSlot.c_str(),&beforeHit)==0);
+        usleep(20000);
         network.fail=true;
         {
             art::Cache cache(fetch,&network,temp.root.c_str());
@@ -267,6 +272,8 @@ int main() {
             cache.want(box,art::Kind::hero,3);assert(cache.step());
             assert(cache.want(box,art::Kind::hero,4)==art::State::failed&&network.calls==2);
         }
+        assert(::stat(cachedSlot.c_str(),&afterHit)==0&&beforeHit.st_size==afterHit.st_size&&
+               beforeHit.st_mtime==afterHit.st_mtime&&beforeHit.st_ctime==afterHit.st_ctime);
         {
             art::Cache cache(fetch,&network,temp.root.c_str());cache.setDiskEnabled(false);
             cache.want(box,art::Kind::tile,1);assert(cache.step());

@@ -13,7 +13,8 @@ curl_slist* requestHeaders=nullptr;
 std::map<std::string,std::string> headers;
 unsigned performed=0;
 long bodyLength=-1;
-void reset(){strings.clear();headers.clear();requestHeaders=nullptr;bodyLength=-1;}
+long timeout=-1;
+void reset(){strings.clear();headers.clear();requestHeaders=nullptr;bodyLength=-1;timeout=-1;}
 }
 namespace opennow {
 bool trustedCloudUrl(const char* url) noexcept {
@@ -30,6 +31,7 @@ extern "C" CURLcode curl_easy_setopt(CURL*,CURLoption option,...) {
     va_list args;va_start(args,option);
     if(option==CURLOPT_HTTPHEADER)requestHeaders=va_arg(args,curl_slist*);
     else if(option==CURLOPT_POSTFIELDSIZE)bodyLength=va_arg(args,long);
+    else if(option==CURLOPT_TIMEOUT)timeout=va_arg(args,long);
     else if(option==CURLOPT_URL||option==CURLOPT_USERAGENT||option==CURLOPT_CUSTOMREQUEST||option==CURLOPT_POSTFIELDS) {
         const auto* value=va_arg(args,const char*);strings[option]=value?value:"";
     }
@@ -69,6 +71,12 @@ int main() {
     assert(!result.error&&headers["Content-Type"]=="application/json");
     reset();result=opennow::Http::request(&http,"POST","https://games.geforce.com/graphql","{}","synthetic-token","synthetic-device");
     assert(!result.error&&headers["Content-Type"]=="application/json");
+    reset();result=opennow::Http::request(&http,"GET","https://test.geforcenow.com/v2/session/test",nullptr,"synthetic-token","synthetic-device");
+    assert(!result.error&&timeout==8);
+    reset();result=opennow::Http::request(&http,"GET","https://test.geforcenow.com/v2/session",nullptr,"synthetic-token","synthetic-device");
+    assert(!result.error&&timeout==3);
+    reset();result=opennow::Http::request(&http,"GET","https://test.geforcenow.com/v2/serverInfo",nullptr,"synthetic-token","synthetic-device");
+    assert(!result.error&&timeout==3);
     reset();result=opennow::Http::request(&http,"POST","https://login.nvidia.com/token","grant_type=refresh_token",nullptr,nullptr);
     assert(!result.error&&headers["Content-Type"]=="application/x-www-form-urlencoded; charset=UTF-8");
     const auto before=performed;

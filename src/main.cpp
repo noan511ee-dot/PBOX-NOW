@@ -660,6 +660,7 @@ void mergeCatalogPage(opennow::CloudView& merged,const opennow::CloudView& page)
     merged.page=page.page;
     merged.hasNext=page.hasNext&&merged.count<opennow::catalogMaxGames;
     merged.generation=page.generation;
+    merged.mergedCatalog=true;
     ++merged.revision;
     markFavorites(merged);
 }
@@ -686,6 +687,23 @@ void* worker(void*) {
     // FFmpeg's threads (700).
     scePthreadSetprio(scePthreadSelf(),480);
 #endif
+    const auto scheduleCatalogFetch=[&](CatalogSource previous) noexcept {
+        const auto canFetch=[](const opennow::CloudView& view,bool ready) noexcept {
+            return ready&&view.hasNext&&view.count<opennow::catalogMaxGames&&view.page+1<opennow::catalogMaxPages;
+        };
+        const bool library=canFetch(fullLibrary,fullLibraryReady);
+        const bool browse=canFetch(fullBrowse,fullBrowseReady);
+        if(!library&&!browse){catalogFetch.active=false;return;}
+        CatalogSource next=library?CatalogSource::library:CatalogSource::browse;
+        if(library&&browse)next=previous==CatalogSource::library?CatalogSource::browse:CatalogSource::library;
+        const auto& merged=next==CatalogSource::library?fullLibrary:fullBrowse;
+        catalogFetch={true,next,merged.page+1};
+    };
+    const auto searchIsActive=[&]() noexcept {
+        char query[sizeof(pendingSearch)]{};
+        pthread_mutex_lock(&viewMutex);std::memcpy(query,pendingSearch,sizeof(query));pthread_mutex_unlock(&viewMutex);
+        return query[0]!=0;
+    };
     if (storageError!=0) {
         opennow::View v;v.state=State::failed;
         std::snprintf(v.message,sizeof(v.message),"Persistent storage unavailable (code %d)",storageError);
@@ -854,6 +872,7 @@ void* worker(void*) {
                 if(unplayable){streamFailure[0]=0;unplayable=false;}
 #endif
             }
+            if(!*cloud.session().id)scheduleCatalogFetch(CatalogSource::browse);
         }
         if (action==1) {
             signOutCleanupFailed=false;
@@ -928,9 +947,8 @@ void* worker(void*) {
                 if(cloud.view().state==CloudState::catalog) {
                     fullBrowse=cloud.view();fullBrowseReady=true;markFavorites(fullBrowse);publishCatalog(CatalogSource::browse);
                 }
-                // One page per worker iteration; the UI keeps drawing the growing list.
-                if(fullLibraryReady&&fullLibrary.hasNext)catalogFetch={true,CatalogSource::library,1};
-                else if(fullBrowseReady&&fullBrowse.hasNext)catalogFetch={true,CatalogSource::browse,1};
+                // Fetch the complete catalogs in the background, alternating sources so neither tab starves.
+                scheduleCatalogFetch(CatalogSource::browse);
                 catalogLoaded=true;
                 if(!*accountTier&&cloud.membership(login.cloudToken(),id,login.userId(),accountTier,sizeof(accountTier)))publish(login.view());
                 if(!skipCatalogRecovery)recoverSession(now/1000000,true);
@@ -984,29 +1002,51 @@ void* worker(void*) {
                     noteLaunch();
                     streamAttempted=false;
             }
-            if((action==6||action==7)&&idle&&!catalogFetch.active){streamFailure[0]=0;cloud.loadPage(CatalogSource::browse,request.index>0?static_cast<unsigned>(request.index):0,login.cloudToken(),id,request.direction);}
-            if(action==12&&idle&&!catalogFetch.active)cloud.loadPage(CatalogSource::library,request.index>0?static_cast<unsigned>(request.index):0,login.cloudToken(),id,request.direction);
+            if((action==6||action==7)&&idle&&!catalogFetch.active){
+                streamFailure[0]=0;const unsigned pageIndex=request.index>0?static_cast<unsigned>(request.index):0;
+                cloud.loadPage(CatalogSource::browse,pageIndex,login.cloudToken(),id,request.direction);
+                const auto& page=cloud.view();
+                if(!searchIsActive()&&page.state==CloudState::catalog){
+                    if(pageIndex==0){fullBrowse.clear();fullBrowse.state=CloudState::catalog;}
+                    mergeCatalogPage(fullBrowse,page);fullBrowseReady=true;publishCatalog(CatalogSource::browse);
+                    scheduleCatalogFetch(CatalogSource::browse);
+                }else if(!searchIsActive()&&fullBrowseReady&&page.state!=CloudState::catalog){
+                    fullBrowse.state=CloudState::failed;fullBrowse.page=pageIndex;
+                    std::snprintf(fullBrowse.message,sizeof(fullBrowse.message),"%s",page.message);publishCatalog(CatalogSource::browse);
+                }
+            }
+            if(action==12&&idle&&!catalogFetch.active){
+                const unsigned pageIndex=request.index>0?static_cast<unsigned>(request.index):0;
+                cloud.loadPage(CatalogSource::library,pageIndex,login.cloudToken(),id,request.direction);
+                const auto& page=cloud.library();
+                if(page.state==CloudState::catalog){
+                    if(pageIndex==0){fullLibrary.clear();fullLibrary.state=CloudState::catalog;}
+                    mergeCatalogPage(fullLibrary,page);fullLibraryReady=true;publishCatalog(CatalogSource::library);
+                    scheduleCatalogFetch(CatalogSource::library);
+                }else if(fullLibraryReady){
+                    fullLibrary.state=CloudState::failed;fullLibrary.page=pageIndex;
+                    std::snprintf(fullLibrary.message,sizeof(fullLibrary.message),"%s",page.message);publishCatalog(CatalogSource::library);
+                }
+            }
             if(catalogFetch.active&&idle) {
-                const bool library=catalogFetch.source==CatalogSource::library;
-                cloud.loadPage(catalogFetch.source,catalogFetch.page,login.cloudToken(),id);
+                const CatalogSource completed=catalogFetch.source;
+                const bool library=completed==CatalogSource::library;
+                cloud.loadPage(completed,catalogFetch.page,login.cloudToken(),id);
                 const auto& page=library?cloud.library():cloud.view();
                 if(page.state==CloudState::catalog) {
                     auto& merged=library?fullLibrary:fullBrowse;
                     mergeCatalogPage(merged,page);
                     if(library)fullLibraryReady=true;else fullBrowseReady=true;
-                    publishCatalog(catalogFetch.source);
-                    if(page.hasNext&&merged.count<opennow::catalogMaxGames&&page.page+1<opennow::catalogMaxPages)
-                        catalogFetch.page=page.page+1;
-                    else if(library&&fullBrowseReady&&fullBrowse.hasNext)
-                        catalogFetch={true,CatalogSource::browse,1};
-                    else catalogFetch.active=false;
+                    publishCatalog(completed);
+                    scheduleCatalogFetch(completed);
                 } else {
                     // Keep the games already merged; report the failure on the affected tab.
                     auto& merged=library?fullLibrary:fullBrowse;
                     merged.state=CloudState::failed;
+                    merged.page=catalogFetch.page;
                     std::snprintf(merged.message,sizeof(merged.message),"%s",page.message);
                     if(library)fullLibraryReady=true;else fullBrowseReady=true;
-                    publishCatalog(catalogFetch.source);
+                    publishCatalog(completed);
                     catalogFetch.active=false;
                 }
             }
@@ -1027,11 +1067,13 @@ void* worker(void*) {
                 cloud.load(login.cloudToken(),id,search,false);
                 if(!*search&&cloud.view().state==CloudState::catalog) {
                     fullBrowse=cloud.view();fullBrowseReady=true;markFavorites(fullBrowse);publishCatalog(CatalogSource::browse);
-                    if(fullBrowse.hasNext)catalogFetch={true,CatalogSource::browse,1};
+                    scheduleCatalogFetch(CatalogSource::library);
                 }
             }
             if(const int pending=command.load();pending==2||pending==10||pending==11||pending==18)continue;
+            const bool hadSessionBeforeTick=*cloud.session().id!=0;
             cloud.tick(login.cloudToken(),id,now/1000000);
+            if(hadSessionBeforeTick&&!*cloud.session().id)scheduleCatalogFetch(CatalogSource::browse);
             if(const int pending=command.load();pending==2||pending==10||pending==11||pending==18)continue;
             if(!profileSaveFailed&&!retainProfile()) {
                 profileSaveFailed=true;streamAttempted=true;
@@ -1070,7 +1112,7 @@ void* worker(void*) {
             stream.stop();
             if(termination.present&&termination.resumable==false) {
                 resumeAllowed=false;retainProfile();
-                if(cloud.stop(login.cloudToken(),id)){opennow::sessionFile::remove(OPENNOW_SESSION_PATH);retainedProfile={};}
+                if(cloud.stop(login.cloudToken(),id)){opennow::sessionFile::remove(OPENNOW_SESSION_PATH);retainedProfile={};scheduleCatalogFetch(CatalogSource::browse);}
             } else if(!signalingRecoveryAttempted&&*cloud.session().id&&
                       std::strncmp(streamFailure,"Signaling:",10)==0) {
                 // Reuse Cloud::recover's existing RESUME contract; never DELETE a
@@ -1152,11 +1194,13 @@ void syncBrowser(Section s,const opennow::CloudView& view) noexcept {
     if(view.revision!=b.revision) {
         b.revision=view.revision;
         unsigned next=0;
-        if(b.target==2&&view.count)next=view.count-1;
-        else if(b.target==0&&*b.id)
-            for(unsigned i=0;i<view.count;++i)if(!std::strcmp(view.games[i].id,b.id)){next=i;break;}
+        bool selectedFound=false;
+        if((b.target==0||(detailOpen&&detailSection==s))&&*b.id)
+            for(unsigned i=0;i<view.count;++i)if(!std::strcmp(view.games[i].id,b.id)){next=i;selectedFound=true;break;}
+        if(b.target==2&&view.count&&!detailOpen)next=view.count-1;
+        else if(b.target==1&&view.mergedCatalog&&view.count&&!detailOpen)next=std::min(b.focus+1,view.count-1);
+        else if(detailOpen&&detailSection==s&&!selectedFound)detailOpen=false;
         b.focus=next;b.target=0;b.pending=-1;
-        if(detailOpen&&detailSection==s)detailOpen=false;
     }
     if(view.count&&b.focus>=view.count)b.focus=view.count-1;
     if(view.count)std::snprintf(b.id,sizeof(b.id),"%s",view.games[b.focus].id);
@@ -1263,7 +1307,7 @@ void syncCatalog(opennow::CloudView& dst,const opennow::CloudView& src) {
     }
     dst.state=src.state;dst.selected=src.selected;dst.page=src.page;
     dst.queuePosition=src.queuePosition;dst.setupStep=src.setupStep;
-    dst.hasNext=src.hasNext;dst.launchError=src.launchError;dst.sessionConflict=src.sessionConflict;
+    dst.hasNext=src.hasNext;dst.mergedCatalog=src.mergedCatalog;dst.launchError=src.launchError;dst.sessionConflict=src.sessionConflict;
     dst.current=src.current;
     std::memcpy(dst.message,src.message,sizeof(dst.message));
 }
@@ -1865,8 +1909,10 @@ bool draw(ps5::demo::Canvas& c) noexcept {
                 const opennow::Game* selected=selectedGame(target,index);
                 if(selected&&(pressed&PS5_PAD_BUTTON_CROSS)) {
                     detailSection=target;
-                    browserFor(target).focus=index;
-                    browserFor(target).revision=~0U;
+                    Browser& browser=browserFor(target);
+                    const auto& selectedView=opennow::ui::catalogFor(target,cv,lv,rv);
+                    browser.focus=index;browser.revision=selectedView.revision;browser.target=0;browser.pending=-1;
+                    std::snprintf(browser.id,sizeof(browser.id),"%s",selected->id);
                     detailOpen=true;detailChoice=0;homeReturn=true;
                 }
                 if(selected&&(pressed&PS5_PAD_BUTTON_SQUARE))toggleFavorite(*selected);
@@ -1876,9 +1922,9 @@ bool draw(ps5::demo::Canvas& c) noexcept {
                 const unsigned columns=opennow::ui::gridColumns(section);
                 if(view.state==CloudState::catalog&&view.count) {
                     const unsigned rows=(view.count+columns-1)/columns;
-                    if(pressed&PS5_PAD_BUTTON_LEFT){if(b.focus>0)--b.focus;else if(view.page>0)requestPage(section,view.page-1,2,-1);}
+                    if(pressed&PS5_PAD_BUTTON_LEFT){if(b.focus>0)--b.focus;else if(!view.mergedCatalog&&view.page>0)requestPage(section,view.page-1,2,-1);}
                     if(pressed&PS5_PAD_BUTTON_RIGHT){if(b.focus+1<view.count)++b.focus;else if(view.hasNext)requestPage(section,view.page+1,1);}
-                    if(pressed&PS5_PAD_BUTTON_UP){if(b.focus>=columns)b.focus-=columns;else if(view.page>0)requestPage(section,view.page-1,2,-1);}
+                    if(pressed&PS5_PAD_BUTTON_UP){if(b.focus>=columns)b.focus-=columns;else if(!view.mergedCatalog&&view.page>0)requestPage(section,view.page-1,2,-1);}
                     if(pressed&PS5_PAD_BUTTON_DOWN){
                         if(b.focus/columns+1<rows)b.focus=std::min(b.focus+columns,view.count-1);
                         else if(view.hasNext)requestPage(section,view.page+1,1);
@@ -1892,7 +1938,7 @@ bool draw(ps5::demo::Canvas& c) noexcept {
                         if(cv.state==CloudState::idle&&!cv.count)requestPage(Section::browse,0,1);
                     }
                 }
-                if((pressed&PS5_PAD_BUTTON_SQUARE)&&view.state!=CloudState::loading)requestPage(section,view.page,0);
+                if((pressed&PS5_PAD_BUTTON_SQUARE)&&view.state!=CloudState::loading)requestPage(section,0,0);
             }
         }
     }

@@ -54,7 +54,7 @@ void recentFallbackChecks() {
     assert(!std::strcmp(publishedRecent.games[0].id,launched.id));
 }
 Screen current() {
-    return opennow::ui::screenFor({published,publishedCloud,publishedLibrary,section,publishedStream,publishedSession,publishedStreamFailure,searchInput.open,detailOpen});
+    return opennow::ui::screenFor({published,publishedCloud,publishedLibrary,section,publishedStream,publishedSession,publishedStreamFailure,searchInput.open,detailOpen,&publishedRecent});
 }
 int take(Request& request) {return takeCommand(request);}
 bool noFetch(void*,const char*,unsigned char*,std::size_t,std::size_t& size,const std::atomic_bool&) noexcept {size=0;return false;}
@@ -978,6 +978,31 @@ bool scenarios(ps5::demo::Canvas& canvas) noexcept {
     press(PS5_PAD_BUTTON_CIRCLE);
     assert(take()==0&&!http.cancelled);
     http.cancelled=false;testButtons=0;draw(canvas);
+    {
+        published.state=State::authenticated;publishedSession=false;publishedStream=false;publishedStreamFailure=false;
+        publishedCloud.state=CloudState::catalog;publishedLibrary.state=CloudState::catalog;
+        publishedRecent.clear();publishedRecent.state=CloudState::catalog;publishedRecent.count=2;publishedRecent.revision=77;
+        game(publishedRecent,0,"Recent One","STEAM",true);game(publishedRecent,1,"Recent Two","EPIC",true);
+        section=Section::recent;homeRow=1;homeColumns[1]=1;detailOpen=false;homeReturn=false;
+        browsers[2].focus=0;browsers[2].revision=0;std::snprintf(browsers[2].id,sizeof(browsers[2].id),"stale-selection");
+        testButtons=0;draw(canvas);
+        const char* expected=publishedRecent.games[1].id;
+        press(PS5_PAD_BUTTON_CROSS);
+        assert(detailOpen&&detailSection==Section::recent&&browsers[2].focus==1&&!std::strcmp(browsers[2].id,expected));
+        testButtons=0;draw(canvas);
+        assert(detailOpen&&current()==Screen::detail&&browsers[2].focus==1&&!std::strcmp(browsers[2].id,expected));
+        Request launched;
+        press(PS5_PAD_BUTTON_CROSS);
+        assert(take(launched)==5&&launched.source==2&&!std::strcmp(launched.game.id,expected));
+        section=Section::library;detailOpen=false;homeReturn=false;
+    }
+    publishedCloud.clear();publishedCloud.state=CloudState::catalog;publishedCloud.count=1;
+    publishedCloud.revision=91;publishedCloud.page=3;publishedCloud.mergedCatalog=true;
+    game(publishedCloud,0,"Merged Catalog Item","STEAM",true);
+    section=Section::browse;browsers[1].focus=0;browsers[1].revision=0;browsers[1].target=0;
+    testButtons=0;draw(canvas);press(PS5_PAD_BUTTON_LEFT);
+    assert(browsers[1].focus==0&&command.load()==0);
+    section=Section::library;
     activeHttp=nullptr;
     recentFallbackChecks();
     std::puts("Native draw controller scenarios passed");

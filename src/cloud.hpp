@@ -31,6 +31,8 @@ struct CloudView {
     int queuePosition=-1;
     int setupStep=-1;
     bool hasNext=false;
+    // True when games contains all pages fetched so far; merged lists navigate as one catalog.
+    bool mergedCatalog=false;
     bool launchError=false;
     bool sessionConflict=false;
     Game current{};

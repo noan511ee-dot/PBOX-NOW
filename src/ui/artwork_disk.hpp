@@ -75,7 +75,9 @@ public:
                 return false;
             }
             size=header.length;
-            if(touch)store(i,url,kind,data,size);
+            // A cache hit must not rewrite the full image and fsync it. Keep recency in
+            // memory; the last durable access order remains valid across restarts.
+            if(touch&&clock_<std::numeric_limits<std::uint64_t>::max()-slots-1)entries_[i].access=++clock_;
             return true;
         }
         return false;

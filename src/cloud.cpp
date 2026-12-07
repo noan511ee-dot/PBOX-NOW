@@ -607,17 +607,9 @@ void Cloud::start(const Game& game,const char* jwt,const char* device,std::uint6
     currentNow_=now;view_.sessionConflict=false;remote_={};remoteCount_=0;conflictUntil_=0;
     network_.server[0]=0;
     copy(controlBase_,allocationBase_);
-    char netId[128]{},netUrl[768],netBody[256];
-    std::snprintf(netUrl,sizeof(netUrl),"%sv2/nettestsession",allocationBase_);
-    std::snprintf(netBody,sizeof(netBody),
-        R"({"netTestRequestData":{"clientPlatformName":"browser","netTestProfile":{"widthInPixels":%d,"heightInPixels":%d,"framesPerSecond":%d}}})",
-        settings.width,settings.height,settings.fps);
-    const auto net=request_(context_,"POST",netUrl,
-        netBody,jwt,device);
-    // Upstream permits an unavailable network test; never reuse its response buffer.
-    {Json result(net);if(!net.error&&net.status>=200&&net.status<300&&num(obj(result.p,"requestStatus"),"statusCode")==1){
-        const char* id=str(obj(result.p,"netTestSession"),"sessionId");if(safeId(id))copy(netId,id);
-    }}
+    // Network testing is optional; avoid a blocking preflight on cellular hotspots.
+    // The server still receives a null networkTestSessionId and performs its own negotiation.
+    char netId[128]{};
     auto* root=cJSON_CreateObject();auto* req=cJSON_AddObjectToObject(root,"sessionRequestData");
     cJSON_AddNumberToObject(req,"userAge",25);
     cJSON_AddNumberToObject(req,"appId",launchId);cJSON_AddStringToObject(req,"internalTitle",game.title);

@@ -38,7 +38,7 @@ static Response request(void* context,const char* method,const char* url,const c
         ++m.lists;return response(R"({"requestStatus":{"statusCode":1},"sessions":[]})");
     }
     if(!std::strcmp(method,"POST")&&!std::strcmp(url,"https://test.geforcenow.com/v2/session?keyboardLayout=en-US_qwerty&languageCode=en_US")) {
-        assert(m.nettests==1);
+        assert(m.nettests==0);
         ++m.posts;m.launch=body;
         return response(m.created?m.created:R"({"requestStatus":{"statusCode":1},"session":{"sessionId":"new-fixture","status":0,"queuePosition":2}})");
     }
@@ -72,7 +72,7 @@ int main() {
         assert(cJSON_GetObjectItemCaseSensitive(data,"appId")->valueint==42);
         assert(!cJSON_GetObjectItemCaseSensitive(data,"cmsId"));
         assert(!std::strcmp(cJSON_GetObjectItemCaseSensitive(data,"internalTitle")->valuestring,"Fixture game"));
-        assert(!std::strcmp(cJSON_GetObjectItemCaseSensitive(data,"networkTestSessionId")->valuestring,"net-fixture"));
+        assert(cJSON_IsNull(cJSON_GetObjectItemCaseSensitive(data,"networkTestSessionId")));
         assert(cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(data,"accountLinked")));
         const auto* monitor=cJSON_GetArrayItem(cJSON_GetObjectItemCaseSensitive(data,"clientRequestMonitorSettings"),0);
         assert(cJSON_GetObjectItemCaseSensitive(monitor,"widthInPixels")->valueint==settings.width);
@@ -80,11 +80,7 @@ int main() {
         assert(cJSON_GetObjectItemCaseSensitive(monitor,"framesPerSecond")->valueint==settings.fps);
         const auto* features=cJSON_GetObjectItemCaseSensitive(data,"requestedStreamingFeatures");
         assert(cJSON_GetObjectItemCaseSensitive(features,"maxBitrateKbps")->valueint==settings.bitrate_kbps);cJSON_Delete(launch);
-        auto* network=cJSON_Parse(mock.networkTest.c_str());assert(network);
-        const auto* profile=cJSON_GetObjectItemCaseSensitive(cJSON_GetObjectItemCaseSensitive(network,"netTestRequestData"),"netTestProfile");
-        assert(cJSON_GetObjectItemCaseSensitive(profile,"widthInPixels")->valueint==settings.width);
-        assert(cJSON_GetObjectItemCaseSensitive(profile,"heightInPixels")->valueint==settings.height);
-        assert(cJSON_GetObjectItemCaseSensitive(profile,"framesPerSecond")->valueint==settings.fps);cJSON_Delete(network);
+        assert(mock.nettests==0&&mock.networkTest.empty());
         const auto calls=mock.calls;
         cloud.launchId("41","STEAM","jwt","device",2,settings);
         assert(mock.calls==calls&&!std::strcmp(cloud.session().id,"new-fixture"));

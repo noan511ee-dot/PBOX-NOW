@@ -34,10 +34,10 @@ static Response request(void* p,const char* method,const char* url,const char* b
    auto found=m.byCursor.find(cursor);if(found==m.byCursor.end()){auto r=response("{}");r.status=500;return r;}return response(found->second);}
   if(m.catalog)return response(m.catalog);
   return response(R"({"data":{"apps":{"pageInfo":{"hasNextPage":false,"endCursor":""},"items":[{"title":"Fixture Game","variants":[{"id":"42","appStore":"XBOX"},{"id":"43","appStore":"STEAM"}]}]}}})");}
- if(std::strstr(url,"nettestsession")){++m.nettests;m.netBody=body;if(m.mutateSettings){*m.mutateSettings={};m.mutateSettings=nullptr;}return response(R"({"requestStatus":{"statusCode":1},"netTestSession":{"sessionId":"net-fixture"}})");}
+ if(std::strstr(url,"nettestsession")){++m.nettests;m.netBody=body;return response(R"({"requestStatus":{"statusCode":1},"netTestSession":{"sessionId":"net-fixture"}})");}
  if(!std::strcmp(method,"PUT")){++m.puts;m.putBody=body;auto r=response(m.putResponse);r.status=m.putStatus;return r;}
  if(!std::strcmp(method,"GET")&&std::string(url).ends_with("/v2/session")){++m.lists;auto found=m.listsByUrl.find(url);auto r=response(found==m.listsByUrl.end()?m.remote:found->second);auto status=m.listStatuses.find(url);if(status!=m.listStatuses.end())r.status=status->second;return r;}
- if(!std::strcmp(method,"POST")){++m.attempts;if(m.reject){auto r=response(R"({"requestStatus":{"statusCode":4,"statusDescription":"INTERNAL_ERROR_STATUS","unifiedErrorCode":123}})");r.status=500;return r;}++m.posts;m.body=body;if(m.created){auto r=response(m.created);r.status=m.createStatus;return r;}return response(R"({"requestStatus":{"statusCode":1},"session":{"sessionId":"fixture-id","status":0,"queuePosition":5}})");}
+ if(!std::strcmp(method,"POST")){if(m.mutateSettings){*m.mutateSettings={};m.mutateSettings=nullptr;}++m.attempts;if(m.reject){auto r=response(R"({"requestStatus":{"statusCode":4,"statusDescription":"INTERNAL_ERROR_STATUS","unifiedErrorCode":123}})");r.status=500;return r;}++m.posts;m.body=body;if(m.created){auto r=response(m.created);r.status=m.createStatus;return r;}return response(R"({"requestStatus":{"statusCode":1},"session":{"sessionId":"fixture-id","status":0,"queuePosition":5}})");}
  if(!std::strcmp(method,"DELETE")){++m.deletes;m.deleteUrl=url;auto r=response(m.stopBody);r.status=m.stopStatus;if(m.stopError)r.error="fixture network failure";return r;}
  if(auto found=m.seatByUrl.find(url);found!=m.seatByUrl.end()){auto r=response(found->second);if(auto status=m.seatStatuses.find(url);status!=m.seatStatuses.end())r.status=status->second;return r;}
  if(m.lookup)return response(m.lookup);
@@ -66,7 +66,7 @@ static void requestParityTests() {
   assert(cJSON_GetObjectItemCaseSensitive(dlss,"srScale")->valueint==100&&!cJSON_GetObjectItemCaseSensitive(dlss,"fgMultiplier"));
   std::string subSession;const cJSON* entry;cJSON_ArrayForEach(entry,cJSON_GetObjectItemCaseSensitive(data,"metaData"))if(!std::strcmp(cJSON_GetObjectItemCaseSensitive(entry,"key")->valuestring,"SubSessionId"))subSession=cJSON_GetObjectItemCaseSensitive(entry,"value")->valuestring;
   assert(subSession.size()==36&&subSession[14]=='4'&&std::strchr("89ab",subSession[19])&&subSession!=previous&&subSession!="fixture-device");previous=subSession;
-  cJSON_Delete(body);assert(mock.netBody.find("\"clientPlatformName\":\"browser\"")!=std::string::npos);assert(client.stop("fixture-jwt","fixture-device"));
+  cJSON_Delete(body);assert(mock.nettests==0&&mock.body.find("\"networkTestSessionId\":null")!=std::string::npos);assert(client.stop("fixture-jwt","fixture-device"));
  }
  for(const char* features:{R"([{"key":"IN_GAME_SETTINGS_PERSISTENCE_ENABLED","value":true}])",R"({"key":"IN_GAME_SETTINGS_PERSISTENCE_ENABLED","value":"TRUE"})",R"([{"key":"IN_GAME_SETTINGS_PERSISTENCE_ENABLED","value":false}])",R"([{"key":"OTHER","value":true}])"}) {
   const bool supported=(std::strstr(features,"true")&&!std::strstr(features,"OTHER"))||std::strstr(features,"TRUE");
@@ -508,7 +508,7 @@ int main(){
  m.catalog=nullptr;
  c.load("fixture-jwt","fixture-device","",true);assert(c.view().count==2);checkCatalog(true,"search-page-2");
  c.select(1);c.launch("fixture-jwt","fixture-device",10);assert(m.posts==1&&c.view().state==CloudState::queued);assert(m.body.find("\"appId\":43")!=std::string::npos&&m.body.find("\"cmsId\"")==std::string::npos);assert(m.body.find("\"bitDepth\":0")!=std::string::npos);
- assert(m.body.find("\"userAge\":25")!=std::string::npos);assert(m.nettests==1);assert(m.body.find("\"networkTestSessionId\":\"net-fixture\"")!=std::string::npos);
+ assert(m.body.find("\"userAge\":25")!=std::string::npos);assert(m.nettests==0);assert(m.body.find("\"networkTestSessionId\":null")!=std::string::npos);
  c.launch("fixture-jwt","fixture-device",11);assert(m.posts==1);
  c.tick("fixture-jwt","fixture-device",12);assert(c.view().state==CloudState::queued);c.tick("fixture-jwt","fixture-device",13);assert(c.view().state==CloudState::ready);
  assert(c.view().queuePosition==-1&&c.view().setupStep==-1);
@@ -615,12 +615,7 @@ int main(){
    assert(cJSON_GetObjectItemCaseSensitive(display,"desiredContentMaxFrameAverageLuminance")->valueint==400);
   }else assert(cJSON_IsNull(display));
   cJSON_Delete(root);
-  root=cJSON_Parse(m.netBody.c_str());assert(root);
-  auto* net=cJSON_GetObjectItemCaseSensitive(cJSON_GetObjectItemCaseSensitive(root,"netTestRequestData"),"netTestProfile");
-  assert(cJSON_GetObjectItemCaseSensitive(net,"widthInPixels")->valueint==settings.width);
-  assert(cJSON_GetObjectItemCaseSensitive(net,"heightInPixels")->valueint==settings.height);
-  assert(cJSON_GetObjectItemCaseSensitive(net,"framesPerSecond")->valueint==settings.fps);
-  cJSON_Delete(root);
+  assert(m.nettests==0&&m.body.find("\"networkTestSessionId\":null")!=std::string::npos);
   assert(c.session().settings==settings);c.stop("fixture-jwt","fixture-device");
  }
  {
