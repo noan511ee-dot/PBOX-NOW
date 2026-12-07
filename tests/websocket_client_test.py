@@ -8,7 +8,14 @@ import time
 
 
 def frame(opcode, body):
-    return bytes((opcode, len(body))) + body
+    length = len(body)
+    if length < 126:
+        header = bytes((opcode, length))
+    elif length <= 0xffff:
+        header = bytes((opcode, 126, length >> 8, length & 0xff))
+    else:
+        header = bytes((opcode, 127)) + length.to_bytes(8, "big")
+    return header + body
 
 
 def receive_exact(connection, length):
@@ -59,7 +66,9 @@ def serve(listener, failure):
         if failure:
             connection.sendall(response[17:])
             return
-        connection.sendall(response[17:] + frame(0x81, b'{"text":1}') +
+        control_burst = (frame(0x89, b"") + frame(0x8A, b"")) * 512
+        largest_signal = frame(0x81, b"s" * (64 * 1024))
+        connection.sendall(response[17:] + control_burst + largest_signal + frame(0x81, b'{"text":1}') +
                            frame(0x02, b'{"binary":') + frame(0x89, b'ping') +
                            frame(0x80, b'1}'))
         seen = []
@@ -70,6 +79,7 @@ def serve(listener, failure):
                 break
         assert (1, b'{"client":1}') in seen
         assert (10, b'ping') in seen
+        assert seen.count((10, b"")) == 512
 
 
 for failure, expected in (("http", "WebSocket upgrade rejected (HTTP 403)"),

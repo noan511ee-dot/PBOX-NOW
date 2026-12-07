@@ -3,6 +3,7 @@
 #include "websocket_handshake.hpp"
 #include "../platform/console_curl.h"
 #include "../random.hpp"
+#include <algorithm>
 #include <iostream>
 
 #include <array>
@@ -23,7 +24,7 @@ namespace
 constexpr size_t kMaximumHandshakeBytes = 64 * 1024;
 constexpr size_t kMaximumSignalingPayloadBytes = 64 * 1024;
 constexpr size_t kMaximumPollReadBytes = 64 * 1024;
-constexpr size_t kMaximumFramesPerPoll = 16;
+constexpr size_t kMaximumIncomingBufferBytes = kMaximumSignalingPayloadBytes + 14;
 
 std::vector<uint8_t> random_bytes(size_t length)
 {
@@ -333,68 +334,74 @@ void WebSocketClient::poll() {
         return;
     }
 
-    // Process all complete frames in the buffer
-    size_t frames_processed = 0;
-    while (rx_buffer_.size() >= 2 && frames_processed < kMaximumFramesPerPoll) {
-        uint8_t opcode = rx_buffer_[0] & 0x0F;
-        const bool final = (rx_buffer_[0] & 0x80) != 0;
+    // Parse complete frames before and after each receive. The receive buffer
+    // is deliberately limited to one maximum-size frame plus its largest
+    // header; bulk-reading before parsing could overflow it with a second frame.
+    const auto process_received_frames = [this]() -> bool {
+      size_t consumed = 0;
+      while (rx_buffer_.size() - consumed >= 2) {
+        const uint8_t* frame = rx_buffer_.data() + consumed;
+        const uint8_t opcode = frame[0] & 0x0F;
+        const bool final = (frame[0] & 0x80) != 0;
         const bool control = (opcode & 0x08) != 0;
-        uint8_t payload_len_7 = rx_buffer_[1] & 0x7F;
-        bool masked = (rx_buffer_[1] & 0x80) != 0;
+        const uint8_t payload_len_7 = frame[1] & 0x7F;
+        const bool masked = (frame[1] & 0x80) != 0;
 
-        if ((rx_buffer_[0] & 0x70) != 0 || masked ||
+        if ((frame[0] & 0x70) != 0 || masked ||
             (opcode != 0 && opcode != 1 && opcode != 2 &&
              opcode != 8 && opcode != 9 && opcode != 10) ||
             (control && (!final || payload_len_7 > 125)) ||
             (!control && ((opcode == 0) != (fragmented_opcode_ != 0)))) {
             last_error_ = "Invalid incoming WebSocket frame";
             close_transport();
-            return;
+            return false;
         }
-        
+
         size_t header_size = 2;
         size_t payload_len = payload_len_7;
-        
         if (payload_len_7 == 126) {
             header_size += 2;
-            if (rx_buffer_.size() < header_size) break;
-            payload_len = (static_cast<size_t>(rx_buffer_[2]) << 8) | rx_buffer_[3];
+            if (rx_buffer_.size() - consumed < header_size) break;
+            payload_len = (static_cast<size_t>(frame[2]) << 8) | frame[3];
+            if (payload_len < 126) {
+                last_error_ = "Invalid incoming WebSocket frame length";
+                close_transport();
+                return false;
+            }
         } else if (payload_len_7 == 127) {
             header_size += 8;
-            if (rx_buffer_.size() < header_size) break;
+            if (rx_buffer_.size() - consumed < header_size) break;
             uint64_t big_len = 0;
             for (size_t i = 0; i < 8; ++i) {
-                big_len = (big_len << 8) | rx_buffer_[2 + i];
+                big_len = (big_len << 8) | frame[2 + i];
             }
-            if (big_len > static_cast<uint64_t>(std::numeric_limits<size_t>::max())) {
+            if ((big_len >> 63) != 0 || big_len <= 0xFFFF ||
+                big_len > kMaximumSignalingPayloadBytes) {
                 last_error_ = "Incoming WebSocket frame is too large";
                 close_transport();
-                return;
+                return false;
             }
             payload_len = static_cast<size_t>(big_len);
         }
 
         if (payload_len > kMaximumSignalingPayloadBytes ||
             payload_len > std::numeric_limits<size_t>::max() - header_size ||
+            fragmented_message_.size() > kMaximumSignalingPayloadBytes ||
             (!control && payload_len > kMaximumSignalingPayloadBytes - fragmented_message_.size())) {
             last_error_ = "Incoming WebSocket frame is too large";
             close_transport();
-            return;
+            return false;
         }
-        
-        if (rx_buffer_.size() < header_size + payload_len) {
+
+        const size_t frame_size = header_size + payload_len;
+        if (rx_buffer_.size() - consumed < frame_size) {
             break;
         }
-        
         std::vector<uint8_t> payload(payload_len);
         if (payload_len > 0)
-            std::memcpy(payload.data(), rx_buffer_.data() + header_size, payload_len);
-        
-        // Remove parsed frame from buffer
-        rx_buffer_.erase(rx_buffer_.begin(), rx_buffer_.begin() + header_size + payload_len);
-        frames_processed++;
-        
-        // Handle frame
+            std::memcpy(payload.data(), frame + header_size, payload_len);
+        consumed += frame_size;
+
         if (!control) {
             if (opcode != 0)
                 fragmented_opcode_ = opcode;
@@ -414,15 +421,28 @@ void WebSocketClient::poll() {
             if (close_code != 0)
                 last_error_ += " code=" + std::to_string(close_code);
             if (!send_frame(0x88, payload.data(), payload.size()))
-                return;
+                break;
             connected_ = false;
             closing_ = true;
         } else if (opcode == 0x09) { // Ping frame
-            send_frame(0x8A, payload.data(), payload.size()); // Send Pong
+            if (!send_frame(0x8A, payload.data(), payload.size())) {
+                if (last_error_.empty()) last_error_ = "Could not queue signaling Pong";
+                close_transport();
+                return false;
+            }
+            if (!drain_outgoing()) return false;
         }
         if (!connected_)
             break;
-    }
+      }
+      if (consumed && !rx_buffer_.empty())
+          rx_buffer_.erase(rx_buffer_.begin(), rx_buffer_.begin() + consumed);
+      else if (consumed)
+          rx_buffer_.clear();
+      return true;
+    };
+
+    if (!process_received_frames()) return;
 
     if (!connected_) {
         if (closing_)
@@ -430,15 +450,11 @@ void WebSocketClient::poll() {
         return;
     }
     if (!pending_receive_error_.empty()) {
-        if (frames_processed >= kMaximumFramesPerPoll)
-            return;
         last_error_ = pending_receive_error_;
         close_transport();
         return;
     }
-
-    if (!drain_outgoing() || !connected_ || frames_processed >= kMaximumFramesPerPoll)
-        return;
+    if (!drain_outgoing() || !connected_) return;
 
     // Keep otherwise-idle signaling transports alive during game login screens.
     // RFC 6455 Ping/Pong is independent of NVIDIA's application-level hb messages.
@@ -455,27 +471,40 @@ void WebSocketClient::poll() {
     uint8_t temp[4096];
     size_t read_this_poll = 0;
     while (read_this_poll < kMaximumPollReadBytes) {
+        const size_t available = kMaximumIncomingBufferBytes - rx_buffer_.size();
+        if (available == 0) {
+            last_error_ = "Incoming WebSocket frame is too large";
+            close_transport();
+            return;
+        }
+        const size_t read_size = std::min(sizeof(temp), available);
         size_t rcvd = 0;
-        CURLcode res = curl_easy_recv(curl_, temp, sizeof(temp), &rcvd);
+        CURLcode res = curl_easy_recv(curl_, temp, read_size, &rcvd);
         if (res == CURLE_OK && rcvd > 0) {
-            if (rx_buffer_.size() > kMaximumSignalingPayloadBytes + 14 - rcvd) {
+            if (rcvd > available) {
                 last_error_ = "Incoming WebSocket buffer is too large";
                 close_transport();
                 return;
             }
             rx_buffer_.insert(rx_buffer_.end(), temp, temp + rcvd);
             read_this_poll += rcvd;
+            if (!process_received_frames()) return;
+            if (!connected_) {
+                if (closing_) drain_outgoing();
+                return;
+            }
         } else {
             if (res == CURLE_OK && rcvd == 0) {
                 pending_receive_error_ = "Remote endpoint closed the signaling connection";
             } else if (res != CURLE_AGAIN) {
                 pending_receive_error_ = "Receive error: " + std::string(curl_easy_strerror(res));
             }
-            if (!pending_receive_error_.empty() && read_this_poll == 0) {
+            if (!pending_receive_error_.empty()) {
                 last_error_ = pending_receive_error_;
                 close_transport();
             }
             break;
         }
     }
+    if (connected_ && !drain_outgoing()) return;
 }

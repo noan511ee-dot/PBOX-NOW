@@ -1937,7 +1937,7 @@ void notePill(Canvas& c, float x, float y, const char* text) {
     label(c,Face::bold,16,x+22+9+10,y+22,text,face);
 }
 void stageLine(Canvas& c, const Model& m, float cy, int number, const char* text, const char* sub, int state, Color tone) {
-    const float cx=140;
+    const float cx=260;
     if(state==2){c.disc(cx,cy,20,mint);c.line(cx-8,cy,cx-2.5f,cy+6,3,faceText);c.line(cx-2.5f,cy+6,cx+8,cy-6,3,faceText);}
     else if(state==1&&m.streaming){c.ring(cx,cy,19,2.5f,tone);c.disc(cx,cy,6,tone);}
     else if(state==1) {
@@ -1951,8 +1951,8 @@ void stageLine(Canvas& c, const Model& m, float cy, int number, const char* text
         labelCenter(c,Face::mono,15,cx,cy,n,muted);
     }
     const bool two=state==1&&sub;
-    label(c,Face::black,21,178,two?cy-10:cy,text,state==0?muted:face);
-    if(two)label(c,Face::semibold,15,178,cy+15,sub,muted);
+    label(c,Face::black,21,298,two?cy-10:cy,text,state==0?muted:face);
+    if(two)label(c,Face::semibold,15,298,cy+15,sub,muted);
 }
 void progress(Canvas& c, const Model& m) {
     const auto& cv=m.session;
@@ -1964,28 +1964,28 @@ void progress(Canvas& c, const Model& m) {
     if(game)gameHeader(c,*game);
     const Color tone=queue?yellow:accent;
     statusPill(c,1800,93,connecting?"CONNECTING":queue?"IN QUEUE":queued?"PREPARING":"STARTING",tone);
-    eyebrow(c,120,223,connecting?"Connecting your stream":"Starting your session",tone,16);
+    eyebrow(c,240,223,connecting?"Connecting your stream":"Starting your session",tone,16);
     const char* head=connecting?"Connecting stream":queue?"You\xE2\x80\x99re in line":setup?"Preparing your game":queued?"Almost ready":"Starting your session";
     const char* text=connecting?"Your cloud rig is ready. The picture appears as soon as the first video frame arrives.":
         queue?"NVIDIA is finding a cloud rig for your session. This screen moves on by itself, so you can put the controller down.":
         queued?"NVIDIA is getting the server ready. This screen moves on by itself.":"Asking NVIDIA for a cloud session. This usually takes a few seconds.";
     const bool dial=queue||setup;
-    fitted(c,Face::black,80,120,293,head,dial?1060:1680,face,-0.02f);
-    drawWrapped(c,Face::semibold,22,120,356,33,text,860,3,muted);
+    fitted(c,Face::black,80,240,293,head,dial?940:1560,face,-0.02f);
+    drawWrapped(c,Face::semibold,22,240,356,33,text,740,3,muted);
     if(m.network) {
         char server[512];
         std::snprintf(server,sizeof(server),"%s: %s",*m.network->server?"Streaming server":"Regional endpoint",
             *m.network->server?m.network->server:*m.network->endpoint?m.network->endpoint:"Waiting for NVIDIA");
-        fitted(c,Face::mono,16,120,485,server,1000,muted);
+        fitted(c,Face::mono,16,240,485,server,880,muted);
     }
-    if(m.streaming&&m.streamNote&&*m.streamNote)notePill(c,120,515,m.streamNote);
+    if(m.streaming&&m.streamNote&&*m.streamNote)notePill(c,240,515,m.streamNote);
     const int active=connecting?3:queue?1:queued?2:0;
     const float rail=follow(m,motionKey(railAnim),static_cast<float>(active),12,0.002f);
     for(int i=0;i<3;++i) {
         const float top=663+i*66.0f+22, length=66-44;
-        c.roundRect(139,top,2,length,1,face,46);
+        c.roundRect(259,top,2,length,1,face,46);
         const float filled=std::clamp(rail-static_cast<float>(i),0.0f,1.0f)*length;
-        if(filled>0)c.roundRect(139,top,2,filled,1,mint);
+        if(filled>0)c.roundRect(259,top,2,filled,1,mint);
     }
     stageLine(c,m,663,1,"Session requested",nullptr,active>0?2:1,tone);
     stageLine(c,m,729,2,"Waiting for a rig","Position comes from GeForce NOW",active>1?2:active==1?1:0,tone);
@@ -2010,12 +2010,12 @@ void progress(Canvas& c, const Model& m) {
     }
     if(m.streaming) {
         const Hint left[]={{Glyph::touchpad,"Mouse"},{Glyph::options,"Keyboard",Glyph::triangle},{Glyph::options,"Back",Glyph::square}};
-        hintRow(c,left,3,120);
-        fitted(c,Face::mono,15,120,930,cv.message,1200,muted);
+        hintRow(c,left,3,240);
+        fitted(c,Face::mono,15,240,930,cv.message,1080,muted);
     } else {
         const Hint back{Glyph::circle,"Back to games"};
-        hintRow(c,&back,1,120);
-        fitted(c,Face::mono,15,120,hintY,cv.message,1200,muted);
+        hintRow(c,&back,1,240);
+        fitted(c,Face::mono,15,240,hintY,cv.message,1080,muted);
     }
 }
 
