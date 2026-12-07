@@ -60,7 +60,8 @@ int sceKernelUsleep(unsigned) {
     assert(std::chrono::steady_clock::now()<deadline);
     std::this_thread::yield();
     if(scenario==2&&!startedSignIn) {
-        assert(!refreshes&&!lookups&&!catalogs&&!launches&&published.state==State::idle);
+        // Selecting an account without a saved token must present the device-code sign-in.
+        assert(!refreshes&&!lookups&&!catalogs&&!launches&&published.state==State::waiting);
         startedSignIn=true;command.store(1);
     }
     if(scenario==3&&!escaped) {

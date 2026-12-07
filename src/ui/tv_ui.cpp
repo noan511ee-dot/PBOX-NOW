@@ -276,11 +276,11 @@ const char* tr(const Model& m, const char* en) {
 
 void topNavigation(Canvas& c, const Model& m) {
     struct Destination { const char* name; Section section; };
-    // Home shows recent games; Library is the NVIDIA-owned catalog.
-    const Destination items[]={{tr(m,"HOME"),Section::recent},{tr(m,"GAMES"),Section::browse},
-        {tr(m,"LIBRARY"),Section::library},{tr(m,"SETTINGS"),Section::settings},{tr(m,"ACCOUNTS"),Section::accounts}};
+    // Match controller order: R1 from Home opens Library, then Games.
+    const Destination items[]={{tr(m,"HOME"),Section::recent},{tr(m,"LIBRARY"),Section::library},
+        {tr(m,"GAMES"),Section::browse},{tr(m,"SETTINGS"),Section::settings},{tr(m,"ACCOUNTS"),Section::accounts}};
     const auto navIndex=[](Section s) {
-        return s==Section::recent?0:s==Section::browse?1:s==Section::library?2:s==Section::settings?3:4;
+        return s==Section::recent?0:s==Section::library?1:s==Section::browse?2:s==Section::settings?3:4;
     };
     constexpr float first=795, step=180, pillX=557, pillW=1196, pillY=27, pillH=66, tabW=176, tabH=54;
     const float active=follow(m,motionKey(navAnim),static_cast<float>(navIndex(m.section)),30,0.001f);
@@ -609,21 +609,14 @@ void landscapeGrid(Canvas& c, const Model& m, const CloudView& v) {
     const bool hasPage=v.state==CloudState::loading;
     const unsigned slots=v.count+(hasPage?1:0);
     if(!slots)return;
-    const unsigned rows=(slots+columns-1)/columns;
     const unsigned focus=std::min(m.focus,slots-1), focusRow=focus/columns;
     const std::uint32_t section=static_cast<std::uint32_t>(m.section);
     const float scroll=follow(m,motionKey(scrollAnim,section),static_cast<float>(focusRow?focusRow-1:0),22,0.002f);
     const float ringRow=follow(m,motionKey(ringAnim,section),static_cast<float>(focusRow),22,0.002f);
     const float ringColumn=follow(m,motionKey(ringAnim,section,1),static_cast<float>(focus%columns),36,0.002f);
-    constexpr float x=46, y=612, stepX=275, stepY=284, clipBottom=1080;
+    constexpr float x=56, y=228, stepX=300, stepY=198, clipBottom=1032;
     const Clip saved=c.clip();
     c.setClip(0,y-16,1920,clipBottom-y+16);
-    if(m.section==Section::library&&rows>1) {
-        // The second row gets its own bilingual heading, matching the reference.
-        constexpr float hy=y+stepY-48;
-        bilingualHeading(c,m,49,hy,"MY LIBRARY","مكتبتي",28);
-        labelRight(c,Face::black,19,1874,hy,m.arabic?tr(m,"See all"):"SEE ALL",accent,0.04f);
-    }
     for(unsigned i=0;i<slots;++i) {
         const float py=std::round(y+(static_cast<float>(i/columns)-scroll)*stepY);
         const float px=x+(i%columns)*stepX;
@@ -787,25 +780,31 @@ void catalogChrome(Canvas& c, const Model& m, const char* title, const CloudView
 }
 void libraryScreen(Canvas& c, const Model& m) {
     const auto& v=m.library;
-    const bool hasGames=m.screen==Screen::grid&&v.count;
+    // Keep already-loaded rows visible while background pagination continues.
+    const bool hasGames=v.count&&(m.screen==Screen::grid||m.screen==Screen::catalogLoading||m.screen==Screen::catalogError);
     const unsigned focus=hasGames?std::min(m.focus,v.count-1):0;
-    screenBase(c,rgb(0x0A1A06));
+    screenBase(c,rgb(0x0A0D0A));
     pageLayer(c,m);
+    const char* query=queryText(m);
+    bilingualHeading(c,m,56,166,"MY LIBRARY","مكتبتي",34);
+    searchField(c,530,136,520,*query?query:"Search your library",*query!=0);
+    if(v.count) {
+        char summary[96];
+        if(m.arabic)std::snprintf(summary,sizeof(summary),v.hasNext||v.state==CloudState::loading?"%u لعبة · جارٍ التحميل":"%u لعبة",v.count);
+        else std::snprintf(summary,sizeof(summary),v.hasNext||v.state==CloudState::loading?"%u GAMES · LOADING MORE":"%u GAMES",v.count);
+        labelRight(c,Face::mono,15,1874,166,summary,muted,0.08f);
+    }
     char body[256];
     const Message msg=hasGames?Message{}:catalogMessage(m,body,sizeof(body));
     if(hasGames) {
-        featuredHero(c,m,v,focus);
-        collectionHeading(c,m,v);
         landscapeGrid(c,m,v);
         if(v.state==CloudState::failed) {
             char error[256];std::snprintf(error,sizeof(error),"Couldn\xE2\x80\x99t load that page \xC2\xB7 %s",v.message);
-            panel(c,96,848,1728,34,10,true);
-            fitted(c,Face::semibold,15,114,865,error,1692,coral);
+            panel(c,96,988,1728,34,10,true);
+            fitted(c,Face::semibold,15,114,1005,error,1692,coral);
         }
     } else {
-        if(m.arabic)arabicLabel(c,pboxArabicLibrary,96,147,accent);
-        eyebrow(c,m.arabic?220:96,164,"Your GeForce NOW library");
-        centeredMessage(c,960,530,1100,msg);
+        centeredMessage(c,960,620,1100,msg);
     }
     catalogChrome(c,m,"Library",v,hasGames,msg);
 }
@@ -2287,29 +2286,47 @@ void introScreen(Canvas& c,const Model& m) {
     if(m.motion)m.motion->keepAlive();
     const float t=m.motion?static_cast<float>(m.motion->seconds()):0.0f;
     c.rectangle(0,0,1920,1080,shell);
-    // A quiet, animated particle field echoes the supplied startup video without
-    // copying its platform marks or user interface.
-    for(unsigned i=0;i<54;++i) {
-        const float x=static_cast<float>((i*307U+113U)%1920U);
-        const float base=static_cast<float>((i*173U+61U)%1080U);
-        const float y=std::fmod(base+t*(8.0f+(i%5)*2.4f),1120.0f)-20.0f;
-        const float pulse=0.5f+0.5f*std::sin(t*1.35f+i*0.71f);
-        c.disc(x,y,1.1f+(i%3)*0.55f,i%4?mint:accent,static_cast<unsigned>(35+pulse*85));
+    // Animated green/cyan energy trails and a cloud-gamepad mark, based on the
+    // supplied 10-second startup clip. The screen stays up through the complete intro.
+    for(unsigned i=0;i<72;++i) {
+        const float baseX=static_cast<float>((i*307U+113U)%1920U);
+        const float baseY=static_cast<float>((i*173U+61U)%1080U);
+        const float drift=std::fmod(t*(12.0f+(i%7)*4.2f),2080.0f);
+        const float x=std::fmod(baseX+drift,2080.0f)-80.0f;
+        const float y=baseY+std::sin(t*0.8f+i*0.71f)*18.0f;
+        const float pulse=0.5f+0.5f*std::sin(t*1.8f+i*0.71f);
+        c.disc(x,y,1.2f+(i%3)*0.7f,i%3?mint:accent,static_cast<unsigned>(35+pulse*105));
     }
-    const float pulse=0.5f+0.5f*std::sin(t*1.7f);
-    c.disc(960,420,155+14*pulse,accent,10);
-    c.ring(960,420,82+13*pulse,2.5f,accent,80+static_cast<unsigned>(70*pulse));
-    c.ring(960,420,111+19*pulse,2.0f,mint,38+static_cast<unsigned>(54*pulse));
-    c.disc(960,420,68,rgb(0x111A12));
-    c.ring(960,420,68,2.0f,accent,210);
-    c.roundRect(940,404,40,32,12,accent,230);
-    c.roundRect(953,392,14,56,7,accent,230);
-    labelCenter(c,Face::extrabold,36,960,566,"PBOX-NOW",face,0.08f);
-    labelCenter(c,Face::mono,14,960,610,m.arabic?"منصة الألعاب السحابية":"CLOUD GAMING",muted,0.18f);
-    const unsigned alpha=static_cast<unsigned>(125+130*(0.5f+0.5f*std::sin(t*2.4f)));
-    labelCenter(c,Face::semibold,20,960,832,m.arabic?"جارٍ تجهيز الحسابات":"Preparing your profiles",face);
-    c.disc(960,875,3,accent,alpha);
-    labelCenter(c,Face::mono,12,960,1010,m.arabic?"ابدأ جلسة اللعب":"READY WHEN YOU ARE",dim,0.12f);
+    const float pulse=0.5f+0.5f*std::sin(t*1.6f);
+    const float orbit=std::sin(t*1.3f)*22.0f;
+    c.disc(960,396,268,accent,8);
+    c.ring(960,396,207+orbit,3,mint,44+static_cast<unsigned>(70*pulse));
+    c.ring(960,396,235-orbit,2,accent,36+static_cast<unsigned>(65*pulse));
+    // Three cloud lobes merge into the wide controller body.
+    c.disc(828,361,96,rgb(0x18A82B),220);
+    c.disc(930,308,132,rgb(0x39D52C),232);
+    c.disc(1044,342,106,rgb(0x30D89A),225);
+    c.roundRect(754,335,412,168,78,rgb(0x26C841),238);
+    c.disc(778,438,63,rgb(0x26C841),238);c.disc(1140,438,63,rgb(0x25C97B),238);
+    c.roundRectStroke(754,335,412,168,78,5,mint,230);
+    c.roundRect(818,389,67,18,8,rgb(0x0B3928),245);
+    c.roundRect(842,365,19,67,8,rgb(0x0B3928),245);
+    c.disc(1058,379,17,rgb(0x0B3928),245);c.disc(1106,414,17,rgb(0x0B3928),245);
+    c.disc(1058,414,17,mint,230);c.disc(1106,379,17,accent,230);
+    // Fast luminous streaks echo the energy motion in the reference.
+    for(unsigned i=0;i<5;++i) {
+        const float y=285.0f+i*47.0f+std::sin(t*1.7f+i)*15.0f;
+        const float shift=std::fmod(t*90.0f+i*76.0f,240.0f);
+        c.line(260+shift,y,545+shift,y+std::sin(t+i)*32.0f,2.0f,mint,65+static_cast<unsigned>(pulse*80));
+        c.line(1370-shift,y+25.0f,1660-shift,y,2.0f,accent,48+static_cast<unsigned>(pulse*74));
+    }
+    labelCenter(c,Face::extrabold,54,960,575,"PBOX-NOW",face,0.08f);
+    labelCenter(c,Face::mono,19,960,625,m.arabic?"منصة الألعاب السحابية":"CLOUD GAMING",muted,0.20f);
+    const unsigned alpha=static_cast<unsigned>(140+110*(0.5f+0.5f*std::sin(t*2.4f)));
+    labelCenter(c,Face::semibold,20,960,820,m.arabic?"جارٍ تحميل PBOX-NOW":"Loading PBOX-NOW",face);
+    c.roundRect(810,858,300,5,2.5f,face,35);
+    c.roundRect(810,858,300*std::clamp(t/10.0f,0.04f,1.0f),5,2.5f,accent,alpha);
+    labelCenter(c,Face::mono,12,960,1010,m.arabic?"ستظهر الحسابات بعد اكتمال التحميل":"YOUR PROFILES ARE NEXT",dim,0.12f);
 }
 
 void profileScreen(Canvas& c,const Model& m) {

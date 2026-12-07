@@ -85,11 +85,19 @@ using opennow::ui::Section;
 using opennow::ui::Screen;
 using opennow::ui::SettingsPane;
 using ps5::demo::Canvas;
+constexpr Section navigationOrder[]={Section::recent,Section::library,Section::browse,Section::settings,Section::accounts};
+Section adjacentSection(Section current,int direction) noexcept {
+    int index=0;
+    for(unsigned i=0;i<std::size(navigationOrder);++i)if(navigationOrder[i]==current){index=static_cast<int>(i);break;}
+    index=std::clamp(index+direction,0,static_cast<int>(std::size(navigationOrder))-1);
+    return navigationOrder[index];
+}
 opennow::View published;
 opennow::CloudView publishedCloud;
 opennow::CloudView publishedLibrary;
 // Recent tab: always a loaded "catalog" (empty or not); the worker updates it on each launch.
 opennow::CloudView publishedRecent;
+bool recentIsFallback=false; // Filled from the owned library until this profile has real launch history.
 // Home shelves: favorites is rebuilt from the merged library whenever the user toggles one.
 opennow::CloudView publishedFavorites;
 // The worker appends every fetched catalog page into these views; published* stay the
@@ -517,7 +525,7 @@ void loadRecent() noexcept {
             for(unsigned i=0;i<header[1];++i){opennow::Game g;if(std::fread(&g,sizeof(g),1,f)!=1)break;if(recentEntry(g))view.games[view.count++]=g;}
         std::fclose(f);
     }
-    pthread_mutex_lock(&viewMutex);publishedRecent=view;pthread_mutex_unlock(&viewMutex);
+    pthread_mutex_lock(&viewMutex);publishedRecent=view;recentIsFallback=view.count==0;pthread_mutex_unlock(&viewMutex);
 }
 // Worker thread: called once a launch has produced a cloud session.
 void rememberRecent(const opennow::Game& game) noexcept {
@@ -526,6 +534,7 @@ void rememberRecent(const opennow::Game& game) noexcept {
     opennow::Game games[capacity];
     pthread_mutex_lock(&viewMutex);
     auto& view=publishedRecent;
+    if(recentIsFallback){view.clear();view.state=CloudState::catalog;recentIsFallback=false;}
     unsigned last=view.count<capacity?view.count:capacity-1;
     bool found=false;
     for(unsigned i=0;i<view.count;++i)if(!std::strcmp(view.games[i].id,game.id)&&!std::strcmp(view.games[i].store,game.store)){last=i;found=true;break;}
@@ -633,8 +642,17 @@ void mergeCatalogPage(opennow::CloudView& merged,const opennow::CloudView& page)
 }
 void publishCatalog(CatalogSource source) {
     pthread_mutex_lock(&viewMutex);
-    if(source==CatalogSource::library){publishedLibrary=fullLibrary;markFavorites(publishedLibrary);}
-    else {publishedCloud=fullBrowse;markFavorites(publishedCloud);}
+    if(source==CatalogSource::library){
+        publishedLibrary=fullLibrary;markFavorites(publishedLibrary);
+        if(recentIsFallback&&publishedLibrary.count) {
+            auto& recent=publishedRecent;const unsigned revision=recent.revision+1;
+            recent.clear();recent.state=CloudState::catalog;recent.revision=revision;
+            recent.generation=publishedLibrary.generation;
+            recent.count=std::min<unsigned>(opennow::ui::recentCapacity,publishedLibrary.count);
+            std::copy(publishedLibrary.games,publishedLibrary.games+recent.count,recent.games);
+            markFavorites(recent);
+        }
+    } else {publishedCloud=fullBrowse;markFavorites(publishedCloud);}
     rebuildFavoritesLocked();
     pthread_mutex_unlock(&viewMutex);
 }
@@ -1512,7 +1530,7 @@ bool draw(ps5::demo::Canvas& c) noexcept {
     if(introShowing) {
         if(!startupIntroStartUs)startupIntroStartUs=now;
         // Match the reference startup animation: let it play through before profiles.
-        if(now>=startupIntroStartUs&&now-startupIntroStartUs>=9000000ULL) {
+        if(now>=startupIntroStartUs&&now-startupIntroStartUs>=10000000ULL) {
             startupIntro.store(false);startupIntroStartUs=0;startupIntroReleasePending=true;introShowing=false;
         }
     } else startupIntroStartUs=0;
@@ -1711,9 +1729,9 @@ bool draw(ps5::demo::Canvas& c) noexcept {
             if(pressed&PS5_PAD_BUTTON_CROSS)launchFocused(detailSection,view,choices[detailChoice]);
             else if((pressed&PS5_PAD_BUTTON_TRIANGLE)&&detailAction&&!tileRunning.load())beginTile(detailSection,b.focus);
         } else if(topLevel) {
-            if((pressed&(PS5_PAD_BUTTON_L1|PS5_PAD_BUTTON_R1))&&!settingsContent) {
-                const int next=static_cast<int>(section)+((pressed&PS5_PAD_BUTTON_R1)?1:-1);
-                section=static_cast<Section>(std::clamp(next,0,static_cast<int>(Section::accounts)));
+            const bool nextTab=(pressed&PS5_PAD_BUTTON_R1)!=0,previousTab=(pressed&PS5_PAD_BUTTON_L1)!=0;
+            if(nextTab!=previousTab&&!settingsContent) {
+                section=adjacentSection(section,nextTab?1:-1);
                 if(section==Section::accounts)refreshProfileCards();
                 if(section!=Section::settings&&section!=Section::accounts) {
                     const auto& view=opennow::ui::catalogFor(section,cv,lv,rv);

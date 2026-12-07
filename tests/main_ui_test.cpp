@@ -38,6 +38,21 @@ void game(opennow::CloudView& view,unsigned i,const char* title,const char* stor
     std::snprintf(g.store,sizeof(g.store),"%s",store);
     g.owned=owned;
 }
+void recentFallbackChecks() {
+    fullLibrary.clear();fullLibrary.state=CloudState::catalog;fullLibrary.count=2;fullLibrary.revision=1;
+    game(fullLibrary,0,"Fallback Alpha","STEAM",true);
+    game(fullLibrary,1,"First real launch","EPIC",true);
+    pthread_mutex_lock(&viewMutex);
+    publishedRecent.clear();publishedRecent.state=CloudState::catalog;recentIsFallback=true;
+    pthread_mutex_unlock(&viewMutex);
+    publishCatalog(CatalogSource::library);
+    assert(recentIsFallback&&publishedRecent.count==2);
+    assert(!std::strcmp(publishedRecent.games[0].id,publishedLibrary.games[0].id));
+    const opennow::Game launched=publishedLibrary.games[1];
+    rememberRecent(launched);
+    assert(!recentIsFallback&&publishedRecent.count==1);
+    assert(!std::strcmp(publishedRecent.games[0].id,launched.id));
+}
 Screen current() {
     return opennow::ui::screenFor({published,publishedCloud,publishedLibrary,section,publishedStream,publishedSession,publishedStreamFailure,searchInput.open,detailOpen});
 }
@@ -149,6 +164,8 @@ bool scenarios(ps5::demo::Canvas& canvas) noexcept {
     published.state=State::authenticated;published.sessionSaved=true;
     publishedDefaults=opennow::gpu::bestSettings();publishedSettings.revision=1;
     const auto press=[&](unsigned buttons){testButtons=0;draw(canvas);testButtons=buttons;draw(canvas);};
+    assert(adjacentSection(Section::recent,1)==Section::library);
+    assert(adjacentSection(Section::library,-1)==Section::recent);
 
     // Startup recovery has no previous launch: both advertised actions must work.
     publishedCloud.state=CloudState::failed;publishedCloud.launchError=true;
@@ -186,11 +203,12 @@ bool scenarios(ps5::demo::Canvas& canvas) noexcept {
     press(PS5_PAD_BUTTON_CIRCLE);
     assert(section==Section::library&&command.load()==0&&!http.cancelled);
     section=Section::browse;testButtons=0;draw(canvas);
-    // The Recent tab (PS4 v00.13) sits between Library and Store.
-    press(PS5_PAD_BUTTON_L1);
-    assert(section==Section::recent);
+    // Navigation order matches the bar: Home, Library, Games, Settings, Accounts.
     press(PS5_PAD_BUTTON_L1);
     assert(section==Section::library&&current()==Screen::catalogEmpty);
+    press(PS5_PAD_BUTTON_L1);
+    assert(section==Section::recent);
+    section=Section::library;testButtons=0;draw(canvas);
 
     const char* titles[][2]={{"Alpha","STEAM"},{"Beta","XBOX"},{"Dungeons II","XBOX"},{"Delta","EPIC"},{"Echo","GOG"},{"Foxtrot","UBISOFT"},{"Golf","STEAM"},{"Dungeons II","STEAM"}};
     for(unsigned i=0;i<8;++i)game(publishedLibrary,i,titles[i][0],titles[i][1],true);
@@ -199,17 +217,17 @@ bool scenarios(ps5::demo::Canvas& canvas) noexcept {
     assert(browsers[0].focus==0&&current()==Screen::grid);
     press(PS5_PAD_BUTTON_LEFT);assert(browsers[0].focus==0&&command.load()==0);
     press(PS5_PAD_BUTTON_UP);assert(browsers[0].focus==0&&command.load()==0);
-    assert(opennow::ui::gridColumns(Section::library)==7&&opennow::ui::gridColumns(Section::browse)==10);
+    assert(opennow::ui::gridColumns(Section::library)==6&&opennow::ui::gridColumns(Section::recent)==7&&opennow::ui::gridColumns(Section::browse)==10);
     press(PS5_PAD_BUTTON_RIGHT);assert(browsers[0].focus==1);
     press(PS5_PAD_BUTTON_DOWN);assert(browsers[0].focus==7);
     press(PS5_PAD_BUTTON_DOWN);assert(browsers[0].focus==7&&command.load()==0);
     press(PS5_PAD_BUTTON_RIGHT);assert(browsers[0].focus==7&&command.load()==0);
-    press(PS5_PAD_BUTTON_UP);assert(browsers[0].focus==0);
+    press(PS5_PAD_BUTTON_UP);assert(browsers[0].focus==1);
     press(PS5_PAD_BUTTON_RIGHT);press(PS5_PAD_BUTTON_RIGHT);press(PS5_PAD_BUTTON_RIGHT);
-    assert(browsers[0].focus==3);
+    assert(browsers[0].focus==4);
     press(PS5_PAD_BUTTON_DOWN);assert(browsers[0].focus==7);
     press(PS5_PAD_BUTTON_LEFT);assert(browsers[0].focus==6);
-    press(PS5_PAD_BUTTON_UP);assert(browsers[0].focus==6&&command.load()==0);
+    press(PS5_PAD_BUTTON_UP);assert(browsers[0].focus==0&&command.load()==0);
     for(unsigned i=0;i<6;++i)press(PS5_PAD_BUTTON_LEFT);
     assert(browsers[0].focus==0);
     assert(command.load()==0&&!http.cancelled);
@@ -224,8 +242,6 @@ bool scenarios(ps5::demo::Canvas& canvas) noexcept {
         assert(take(request)==12&&request.index==0);
     }
 
-    press(PS5_PAD_BUTTON_R1);
-    assert(section==Section::recent);   // (Library, Recent, Store, Settings)
     press(PS5_PAD_BUTTON_R1);
     assert(section==Section::browse&&browsers[1].focus==0&&browsers[0].focus==0&&current()==Screen::grid);
     for(unsigned i=0;i<13;++i)press(PS5_PAD_BUTTON_RIGHT);
@@ -284,8 +300,6 @@ bool scenarios(ps5::demo::Canvas& canvas) noexcept {
         assert(browsers[1].focus==9&&!std::strcmp(publishedCloud.games[browsers[1].focus].id,"13"));
     }
 
-    press(PS5_PAD_BUTTON_L1);
-    assert(section==Section::recent);
     press(PS5_PAD_BUTTON_L1);
     assert(section==Section::library&&browsers[0].focus==0);
     press(PS5_PAD_BUTTON_RIGHT);press(PS5_PAD_BUTTON_RIGHT);
@@ -379,7 +393,7 @@ bool scenarios(ps5::demo::Canvas& canvas) noexcept {
     assert(section==Section::settings&&current()==Screen::settings&&!settingsContent);
     press(PS5_PAD_BUTTON_R1);assert(section==Section::accounts);
     press(PS5_PAD_BUTTON_CIRCLE);assert(section==Section::recent);
-    press(PS5_PAD_BUTTON_R1);press(PS5_PAD_BUTTON_R1);
+    press(PS5_PAD_BUTTON_R1);press(PS5_PAD_BUTTON_R1);press(PS5_PAD_BUTTON_R1);
     assert(section==Section::settings);
     press(PS5_PAD_BUTTON_DOWN);assert(settingsPane==SettingsPane::display);
     {
@@ -965,6 +979,7 @@ bool scenarios(ps5::demo::Canvas& canvas) noexcept {
     assert(take()==0&&!http.cancelled);
     http.cancelled=false;testButtons=0;draw(canvas);
     activeHttp=nullptr;
+    recentFallbackChecks();
     std::puts("Native draw controller scenarios passed");
     return true;
 }

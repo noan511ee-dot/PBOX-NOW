@@ -19,7 +19,7 @@ enum class Screen {
     launching, connecting, cleanupFailed, streamEnded, launchFailed, keyboard, profiles
 };
 enum class SettingsPane { stream, display, controller, cache, account, about, network, language };
-constexpr unsigned gridColumns(Section section) noexcept {return section==Section::library||section==Section::recent?7:10;}
+constexpr unsigned gridColumns(Section section) noexcept {return section==Section::library?6:section==Section::recent?7:10;}
 constexpr unsigned settingsPanes=8;
 
 struct HomeTile {
