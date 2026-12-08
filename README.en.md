@@ -63,5 +63,3 @@ PS4 limitations remain: no 4K/HDR and no PS5-only home-screen game tiles. HEVC s
 The complete license is in [LICENSE](LICENSE). Third-party notices are in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md), `licenses/` and the asset license folders, unchanged from the supplied source. PBOX-NOW remains **GPL-3.0-or-later**. When distributing a binary, provide the matching Corresponding Source and required dependency sources as the GPL requires. See [UPSTREAM.md](UPSTREAM.md).
 
 This is unofficial software, not affiliated with or endorsed by Sony or NVIDIA. Their trademarks remain theirs. **No warranty** is provided. The supplied branding must be distributed only with the necessary rights.
-
-No public release or public source upload is authorized by this task. Keep this working copy private unless its owner later explicitly decides otherwise.
