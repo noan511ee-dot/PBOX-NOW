@@ -47,7 +47,7 @@ target_compile_definitions(pbox_peer PRIVATE OPENNOW_PS5=1 OPENNOW_PS4=1 DISABLE
 target_include_directories(pbox_peer PRIVATE ${OPENNOW_DEPS}/include ${OPENNOW_ROOT}/vendor/libpeer/src
                            ${OPENNOW_ROOT}/src/vendor)
 
-set(PBOX_VERSION "01.00" CACHE STRING "PBOX-NOW package version")
+set(PBOX_VERSION "02.00" CACHE STRING "PBOX-NOW package version")
 add_executable(pbox_now ${OPENNOW_SOURCES})
 # OPENNOW_PS4_VERSION: the About page and the media log show the package's version (src/version.hpp).
 target_compile_definitions(pbox_now PRIVATE OPENNOW_PS5=1 OPENNOW_PS4=1 "OPENNOW_PS4_VERSION=\"${PBOX_VERSION}\"")

@@ -6,6 +6,7 @@
 #include <array>
 #include <cstdint>
 #include <limits>
+#include <mutex>
 
 namespace opennow::settingsFile {
 enum class Status { missing, loaded, corrupt, unreadable };
@@ -101,6 +102,8 @@ inline Status load(const char* path,Saved& out) noexcept {
 }
 inline int save(const char* path,const Saved& saved) noexcept {
     if(validateSettings(saved.settings)!=SettingsError::none||!validRegionName(saved.region))return EINVAL;
+    static std::mutex saveMutex;
+    const std::lock_guard<std::mutex> lock(saveMutex);
     char temporary[1024];
     if(std::snprintf(temporary,sizeof(temporary),"%s.tmp",path)>=static_cast<int>(sizeof(temporary)))return ENAMETOOLONG;
     Record record{'O','N','S','T'};

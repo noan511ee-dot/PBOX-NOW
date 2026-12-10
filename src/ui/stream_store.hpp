@@ -11,6 +11,8 @@ struct StreamStore {
     StreamSettings best, defaults;
     SettingsInfo info;
     bool artworkSaved=true;
+    bool artworkPending=false, pendingArtwork=true;
+    unsigned artworkRetryDelay=0;
     void load(const char* path,const StreamSettings& fallback,bool artwork,Available available) noexcept {
         best=fallback;info={};
         const auto status=settingsFile::load(path,saved);
@@ -21,6 +23,7 @@ struct StreamStore {
         info.savedUnavailable=saved.hasSettings&&!available(saved.settings);
         defaults=saved.hasSettings&&!info.savedUnavailable?saved.settings:best;
         artworkSaved=saved.artworkCache;
+        artworkPending=false;artworkRetryDelay=0;
         info.revision=1;
     }
     bool accept(const StreamSettings& s,Available available) const noexcept {return validateSettings(s)==SettingsError::none&&available(s);}
@@ -39,12 +42,21 @@ struct StreamStore {
         saved=next;defaults=best;++info.revision;
         info.saved=info.savedUnavailable=info.loadCorrupt=info.loadUnreadable=false;
     }
+    void setLanguage(const char* path,settingsFile::Language language) noexcept {
+        if(saved.language==language)return;
+        auto next=saved;next.language=language;
+        info.saveError=settingsFile::save(path,next);
+        if(info.saveError)return;
+        saved=next;
+    }
     void artwork(const char* path,bool wanted) noexcept {
-        if(wanted==artworkSaved)return;
-        artworkSaved=wanted;
+        if(wanted==artworkSaved){artworkPending=false;artworkRetryDelay=0;return;}
+        if(!artworkPending||pendingArtwork!=wanted){artworkPending=true;pendingArtwork=wanted;artworkRetryDelay=0;}
+        else if(artworkRetryDelay){--artworkRetryDelay;return;}
         auto next=saved;next.artworkCache=wanted;
         info.cacheSaveError=settingsFile::save(path,next);
-        if(!info.cacheSaveError)saved=next;
+        if(!info.cacheSaveError){saved=next;artworkSaved=wanted;artworkPending=false;artworkRetryDelay=0;}
+        else artworkRetryDelay=63;
     }
     int region(const char* path,const char* name) noexcept {
         if(!validRegionName(name))return EINVAL;

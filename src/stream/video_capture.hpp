@@ -21,10 +21,12 @@ public:
   }
  }
  void poll(const std::string& root,bool hevc,std::uint64_t now){
-  if(now<nextPoll_)return;nextPoll_=now+1000000;
+  if(now<nextPoll_)return;
+  nextPoll_=now+1000000;
   if(enabled_)return;
   auto* marker=std::fopen((root+"/capture-video.request").c_str(),"rb");
-  if(!marker)return;std::fclose(marker);
+  if(!marker)return;
+  std::fclose(marker);
   arm(root,hevc,now,0);
  }
  void receive(const void* data,std::size_t size,std::uint64_t now,bool idr){

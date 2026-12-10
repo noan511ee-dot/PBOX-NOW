@@ -5,6 +5,8 @@
 #include <cstdio>
 #include <cstdlib>
 #include <string>
+#include <thread>
+#include <atomic>
 #include <vector>
 #ifdef __linux__
 #include <sys/inotify.h>
@@ -414,6 +416,40 @@ int main() {
     struct stat info{};
     assert(::lstat((path+".tmp").c_str(),&info)==-1&&errno==ENOENT);
     assert(::rmdir(path.c_str())==0);
+
+    const std::string concurrentDirectory=std::string(root)+"/concurrent";
+    const std::string concurrentPath=concurrentDirectory+"/settings.bin";
+    assert(::mkdir(concurrentDirectory.c_str(),0700)==0);
+    settingsFile::Saved concurrentA{true,settingsFor(StreamProfile::quality),true};
+    concurrentA.language=settingsFile::Language::arabic;
+    std::snprintf(concurrentA.region,sizeof(concurrentA.region),"EU-WEST");
+    settingsFile::Saved concurrentB{true,settingsFor(StreamProfile::smooth),false};
+    concurrentB.language=settingsFile::Language::english;
+    std::snprintf(concurrentB.region,sizeof(concurrentB.region),"NA-WEST");
+    assert(settingsFile::save(concurrentPath.c_str(),concurrentA)==0);
+    std::atomic<unsigned> writersDone{0};
+    std::thread writers[4];
+    for(unsigned i=0;i<4;++i)writers[i]=std::thread([&,value=i%2?concurrentB:concurrentA]{
+        for(unsigned n=0;n<100;++n)assert(settingsFile::save(concurrentPath.c_str(),value)==0);
+        writersDone.fetch_add(1,std::memory_order_release);
+    });
+    while(writersDone.load(std::memory_order_acquire)<4) {
+        settingsFile::Saved observed;
+        assert(settingsFile::load(concurrentPath.c_str(),observed)==settingsFile::Status::loaded);
+        const bool isA=observed.settings==concurrentA.settings&&observed.artworkCache==concurrentA.artworkCache&&
+            observed.language==concurrentA.language&&!std::strcmp(observed.region,concurrentA.region);
+        const bool isB=observed.settings==concurrentB.settings&&observed.artworkCache==concurrentB.artworkCache&&
+            observed.language==concurrentB.language&&!std::strcmp(observed.region,concurrentB.region);
+        assert(isA||isB);
+    }
+    for(auto& writer:writers)writer.join();
+    settingsFile::Saved final;
+    assert(settingsFile::load(concurrentPath.c_str(),final)==settingsFile::Status::loaded);
+    assert((final.settings==concurrentA.settings&&final.language==concurrentA.language)||
+           (final.settings==concurrentB.settings&&final.language==concurrentB.language));
+    assert(::unlink(concurrentPath.c_str())==0);
+    assert(::rmdir(concurrentDirectory.c_str())==0);
+    drainNotifications();
 
 #ifdef __linux__
     drainNotifications();

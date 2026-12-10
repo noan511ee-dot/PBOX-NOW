@@ -86,6 +86,8 @@ public:
     const CloudView& library() const {return library_;}
     const Session& session() const {return session_;}
     bool recoveryRequired() const {return recoveryBlocked_;}
+    bool loginRefreshRequired() const noexcept {return authRefreshRequired_;}
+    bool entitlementDenied() const noexcept {return entitlementDenied_;}
     // Extra request contexts (same Request function) for parallel region checks.
     static constexpr unsigned maxDiscoveryWorkers=3;
     void setDiscoveryContexts(void* const* contexts,unsigned count) noexcept {
@@ -129,7 +131,7 @@ private:
     char linkedStores_[32][48]{};unsigned linkedStoreCount_=0;bool linkedStoresKnown_=false;
     unsigned remoteCount_=0,pollFailures_=0,resumePolls_=0;
     unsigned audioCapacity_=2;
-    bool recoveryBlocked_=false,resumePending_=false;
+    bool recoveryBlocked_=false,resumePending_=false,authRefreshRequired_=false,entitlementDenied_=false;
     std::uint64_t conflictUntil_=0,resumeDeadline_=0,currentNow_=0;
     char browseCursors_[catalogMaxPages][128]{},libraryCursors_[catalogMaxPages][128]{};
     std::uint64_t nextPoll_=0;

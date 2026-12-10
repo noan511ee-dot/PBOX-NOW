@@ -132,26 +132,41 @@ opennow::RumbleNotice publishedRumble{};
 std::uint64_t publishedStreamGeneration=0;
 opennow::StreamSettings publishedDefaults{};
 opennow::StreamSettings publishedLaunch{};
-bool artworkWanted=true;
-bool languageArabic=false;
+std::atomic_bool artworkWanted{true};
+std::atomic_bool languageArabic{false};
+pthread_mutex_t viewMutex=PTHREAD_MUTEX_INITIALIZER;
+bool languageSaveRequested=false;
+opennow::settingsFile::Language languageRequest=opennow::settingsFile::Language::english;
+inline void wakeWorker() noexcept;
 void setLanguage(bool arabic) noexcept {
+    const bool previous=languageArabic.load();
+    languageArabic.store(arabic);
+#ifdef OPENNOW_PS4
+    if(workerStarted) {
+        pthread_mutex_lock(&viewMutex);
+        languageRequest=arabic?opennow::settingsFile::Language::arabic:opennow::settingsFile::Language::english;
+        languageSaveRequested=true;
+        pthread_mutex_unlock(&viewMutex);
+        wakeWorker();
+        return;
+    }
+#endif
     opennow::settingsFile::Saved saved;
     auto status=opennow::settingsFile::load(OPENNOW_SETTINGS_PATH,saved);
     if(status!=opennow::settingsFile::Status::loaded) {
         // A first launch, or an older v1-v5 record, always starts in English.
         // Keep the language choice usable even before the streaming settings exist.
         saved=opennow::settingsFile::Saved{};
-        saved.hasSettings=false; saved.settings=publishedDefaults; saved.artworkCache=artworkWanted;
+        saved.hasSettings=false; saved.settings=publishedDefaults; saved.artworkCache=artworkWanted.load();
         saved.language=opennow::settingsFile::Language::english;
     }
     saved.language=arabic?opennow::settingsFile::Language::arabic:opennow::settingsFile::Language::english;
-    if(opennow::settingsFile::save(OPENNOW_SETTINGS_PATH,saved)==0) languageArabic=arabic;
+    if(opennow::settingsFile::save(OPENNOW_SETTINGS_PATH,saved)!=0)languageArabic.store(previous);
 }
 opennow::ui::SettingsInfo publishedSettings;
 opennow::ui::AudioInfo publishedAudio;
 opennow::NetworkView publishedNetwork;
 constexpr unsigned audioCapacity=2;
-pthread_mutex_t viewMutex=PTHREAD_MUTEX_INITIALIZER;
 // Worker wake-up: the UI signals a fresh pad/input snapshot (or a command) so the worker sends it
 // at once instead of on its next fixed poll tick. The timeout keeps the old cadence as a floor.
 pthread_mutex_t workerWakeMutex=PTHREAD_MUTEX_INITIALIZER;
@@ -422,7 +437,10 @@ void queueProfileSelection(unsigned index) noexcept {
     if(index>=profileCount)return;
     Request request;
     std::snprintf(request.profileId,sizeof(request.profileId),"%s",profileCards[index].id);
-    if(profileStore)(void)profileStore->rememberSelection(request.profileId);
+    if(profileStore&&!profileStore->rememberSelection(request.profileId)) {
+        std::snprintf(profileMessage,sizeof(profileMessage),"Account selection could not be saved");
+        return;
+    }
     char path[384];std::snprintf(path,sizeof(path),"%s/profiles/%s/settings.bin",opennow_storage_root(),request.profileId);
     opennow::settingsFile::Saved saved;
     if(opennow::settingsFile::load(path,saved)==opennow::settingsFile::Status::loaded)
@@ -755,8 +773,7 @@ void* worker(void*) {
 #endif
     bool signOutCleanupFailed=false;
     opennow::ui::StreamStore store;
-    pthread_mutex_lock(&viewMutex);const bool artworkStart=artworkWanted;pthread_mutex_unlock(&viewMutex);
-    store.load(OPENNOW_SETTINGS_PATH,opennow::gpu::bestSettings(),artworkStart,opennow::gpu::settingsAvailable);
+    store.load(OPENNOW_SETTINGS_PATH,opennow::gpu::bestSettings(),true,opennow::gpu::settingsAvailable);
     cloud.selectRegion(store.saved.region);
     int regionSaveError=0;
     unsigned regionAcknowledged=0;
@@ -794,6 +811,20 @@ void* worker(void*) {
     for (;;) {
         Request request;
         const int action=takeCommand(request);
+#ifdef OPENNOW_PS4
+        if(profileActive) {
+            bool settingsPending=false,languagePending=false;
+            opennow::StreamSettings pendingSettings{};
+            opennow::settingsFile::Language pendingLanguage=opennow::settingsFile::Language::english;
+            pthread_mutex_lock(&viewMutex);
+            settingsPending=saveRequested;pendingSettings=saveRequest;saveRequested=false;
+            languagePending=languageSaveRequested;pendingLanguage=languageRequest;languageSaveRequested=false;
+            pthread_mutex_unlock(&viewMutex);
+            if(settingsPending&&action!=16&&action!=17)store.save(OPENNOW_SETTINGS_PATH,pendingSettings,opennow::gpu::settingsAvailable);
+            if(languagePending)store.setLanguage(OPENNOW_SETTINGS_PATH,pendingLanguage);
+            store.artwork(OPENNOW_SETTINGS_PATH,artworkWanted.load());
+        }
+#endif
         if(action==23) {
             if(*cloud.session().id||cloud.view().state==CloudState::starting||cloud.view().state==CloudState::queued||cloud.view().state==CloudState::ready) {
                 profileChooser.store(true);
@@ -805,10 +836,12 @@ void* worker(void*) {
                 fullLibraryReady=false;fullBrowseReady=false;homeRow=0;
                 std::fill(std::begin(homeColumns),std::end(homeColumns),0U);
                 loadFavorites();
-                store.load(OPENNOW_SETTINGS_PATH,opennow::gpu::bestSettings(),artworkStart,opennow::gpu::settingsAvailable);
+                store.load(OPENNOW_SETTINGS_PATH,opennow::gpu::bestSettings(),true,opennow::gpu::settingsAvailable);
                 cloud.selectRegion(store.saved.region);launchSettings=store.defaults;
                 pthread_mutex_lock(&viewMutex);
                 std::snprintf(activeProfileId,sizeof(activeProfileId),"%s",request.profileId);
+                artworkWanted.store(store.saved.artworkCache);
+                languageArabic.store(store.saved.language==opennow::settingsFile::Language::arabic);
                 publishedDefaults=store.defaults;publishedSettings=store.info;publishedLaunch=store.defaults;
                 publishedCloud=cloud.view();publishedLibrary=cloud.library();
                 pthread_mutex_unlock(&viewMutex);
@@ -885,18 +918,8 @@ void* worker(void*) {
             if (!login.restore(id,sceKernelGetProcessTime()/1000000))
                 login.begin(id,sceKernelGetProcessTime()/1000000);
         }
-#ifdef OPENNOW_PS4
-        {
-            pthread_mutex_lock(&viewMutex);const bool wanted=saveRequested;const auto requested=saveRequest;saveRequested=false;pthread_mutex_unlock(&viewMutex);
-            if(wanted&&action!=17)store.save(OPENNOW_SETTINGS_PATH,requested,opennow::gpu::settingsAvailable);
-        }
-#endif
         if(action==16&&request.hasSettings)store.save(OPENNOW_SETTINGS_PATH,request.settings,opennow::gpu::settingsAvailable);
         if(action==17)store.reset(OPENNOW_SETTINGS_PATH);
-        {
-            pthread_mutex_lock(&viewMutex);const bool wanted=artworkWanted;pthread_mutex_unlock(&viewMutex);
-            store.artwork(OPENNOW_SETTINGS_PATH,wanted);
-        }
         const auto now=sceKernelGetProcessTime();
         login.tickAsync(now/1000000,opennow::Http::request,&refreshHttp);
         if(command.load()==18)continue;
@@ -1052,7 +1075,18 @@ void* worker(void*) {
             }
             if(action==15&&idle) {
                 streamFailure[0]=0;rejected[0]=0;
-                if(cloud.recoveryRequired())recoverSession(now/1000000);
+                if(cloud.loginRefreshRequired()) {
+                    cloud.dismissLaunchError();login.stopAsync();
+                    if(!login.restore(id,now/1000000))login.begin(id,now/1000000);
+                    cloud.reset();catalogLoaded=false;catalogFetch.active=false;
+                    fullLibrary.clear();fullBrowse.clear();fullLibraryReady=fullBrowseReady=false;
+                } else if(cloud.entitlementDenied()) {
+                    const opennow::Game retry=cloud.view().current;
+                    cloud.dismissLaunchError();
+                    const unsigned channels=opennow::audio::requestedChannels(launchSettings.audio_mode,audioCapacity);
+                    cloud.launchGame(retry,login.cloudToken(),id,now/1000000,launchSettings,channels);
+                    noteLaunch();streamAttempted=false;
+                } else if(cloud.recoveryRequired())recoverSession(now/1000000);
                 else cloud.dismissLaunchError();
             }
             if(action==19&&idle) {
@@ -1779,8 +1813,11 @@ bool draw(ps5::demo::Canvas& c) noexcept {
             if((pressed&PS5_PAD_BUTTON_CROSS)&&hasLastLaunch)submit(5,lastLaunch);
             else if(pressed&PS5_PAD_BUTTON_SQUARE)submit(15,{});
         } else if(screen==Screen::launchFailed) {
-            if((pressed&PS5_PAD_BUTTON_CROSS)&&hasLastLaunch)submit(5,lastLaunch);
-            else if(pressed&PS5_PAD_BUTTON_CROSS)submit(15,{});
+            if(pressed&PS5_PAD_BUTTON_CROSS) {
+                if(std::strstr(cv.message,"HTTP 401")||std::strstr(cv.message,"HTTP 403"))submit(15,{});
+                else if(hasLastLaunch)submit(5,lastLaunch);
+                else submit(15,{});
+            }
         } else if(screen==Screen::detail) {
             const auto& view=opennow::ui::catalogFor(detailSection,cv,lv,rv);
             Browser& b=browserFor(detailSection);
@@ -1931,7 +1968,8 @@ bool draw(ps5::demo::Canvas& c) noexcept {
                     }
                     if(pressed&PS5_PAD_BUTTON_CROSS){detailOpen=true;detailSection=section;detailChoice=0;}
                 } else if(pressed&PS5_PAD_BUTTON_CROSS) {
-                    if(view.state==CloudState::failed)requestPage(section,b.pending>=0?static_cast<unsigned>(b.pending):view.page,view.count?1:0);
+                    if(view.state==CloudState::failed&&std::strstr(view.message,"HTTP 401"))submit(15,{});
+                    else if(view.state==CloudState::failed)requestPage(section,b.pending>=0?static_cast<unsigned>(b.pending):view.page,view.count?1:0);
                     else if(screen==Screen::catalogEmpty&&view.hasNext)requestPage(section,view.page+1,1);
                     else if(screen==Screen::catalogEmpty&&section==Section::library) {
                         section=Section::browse;

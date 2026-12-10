@@ -154,6 +154,20 @@ void storeChecks() {
     assert(store.info.saved&&store.info.savedUnavailable&&store.defaults==quality);
     store.save(path,smooth,available);
     assert(!store.info.savedUnavailable&&store.defaults==smooth);
+    store.setLanguage(path,opennow::settingsFile::Language::arabic);
+    assert(store.saved.language==opennow::settingsFile::Language::arabic);
+    assert(opennow::settingsFile::load(path,file)==opennow::settingsFile::Status::loaded&&file.language==opennow::settingsFile::Language::arabic);
+    const char* retry="build/host-tests/missing-ui-store-directory/settings.bin";
+    std::filesystem::remove_all(std::filesystem::path(retry).parent_path());
+    store.setLanguage(retry,opennow::settingsFile::Language::english);
+    assert(store.info.saveError&&store.saved.language==opennow::settingsFile::Language::arabic);
+    store.artwork(retry,false);
+    assert(store.info.cacheSaveError&&store.artworkPending&&store.artworkSaved);
+    std::filesystem::create_directories(std::filesystem::path(retry).parent_path());
+    for(unsigned i=0;i<64;++i)store.artwork(retry,false);
+    assert(!store.info.cacheSaveError&&!store.artworkPending&&!store.artworkSaved);
+    assert(opennow::settingsFile::load(retry,file)==opennow::settingsFile::Status::loaded&&!file.artworkCache&&file.language==opennow::settingsFile::Language::arabic);
+    std::filesystem::remove_all(std::filesystem::path(retry).parent_path());
     std::remove(path);
 }
 
@@ -172,6 +186,12 @@ bool scenarios(ps5::demo::Canvas& canvas) noexcept {
     assert(!hasLastLaunch&&current()==Screen::launchFailed);
     press(PS5_PAD_BUTTON_CROSS);assert(take()==15&&!http.cancelled);
     press(PS5_PAD_BUTTON_CIRCLE);assert(take()==19&&!http.cancelled);
+    hasLastLaunch=true;
+    std::snprintf(publishedCloud.message,sizeof(publishedCloud.message),"HTTP 401: NVIDIA rejected the session token");
+    testButtons=0;draw(canvas);press(PS5_PAD_BUTTON_CROSS);assert(take()==15);
+    std::snprintf(publishedCloud.message,sizeof(publishedCloud.message),"HTTP 403 code 18 / ENTITLEMENT_FAILURE_STATUS");
+    testButtons=0;draw(canvas);press(PS5_PAD_BUTTON_CROSS);assert(take()==15);
+    hasLastLaunch=false;
     publishedCloud.launchError=false;
 
     publishedLibrary.state=CloudState::loading;publishedCloud.state=CloudState::catalog;
@@ -189,6 +209,9 @@ bool scenarios(ps5::demo::Canvas& canvas) noexcept {
         press(PS5_PAD_BUTTON_CROSS);
         assert(take(request)==12&&request.index==0);
     }
+    std::snprintf(publishedLibrary.message,sizeof(publishedLibrary.message),"HTTP 401: NVIDIA rejected the login token");
+    testButtons=0;draw(canvas);press(PS5_PAD_BUTTON_CROSS);assert(take()==15);
+    std::snprintf(publishedLibrary.message,sizeof(publishedLibrary.message),"Library request failed (HTTP 503)");
     publishedLibrary.state=CloudState::catalog;publishedLibrary.revision=1;publishedLibrary.hasNext=true;publishedLibrary.page=12;
     assert(current()==Screen::catalogEmpty);
     {

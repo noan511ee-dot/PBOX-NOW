@@ -100,7 +100,8 @@ inline void hevcSpsView(const std::uint8_t* data,std::size_t size,const std::uin
   const auto start=data[i+2]==1?i+3:(data[i+2]==0&&data[i+3]==1?i+4:0);
   if(!start||start+2>size||((data[start]>>1)&63)!=33)continue;
   auto end=start+2;while(end+3<size&&!(data[end]==0&&data[end+1]==0&&(data[end+2]==1||(data[end+2]==0&&data[end+3]==1))))++end;
-  if(end+3>=size)end=size;nal=data+start;bytes=end-start;return;
+  if(end+3>=size)end=size;
+  nal=data+start;bytes=end-start;return;
  }
 }
 inline bool updateHevcHeaders(const std::uint8_t* data,std::size_t size,HevcHeaders& headers) {

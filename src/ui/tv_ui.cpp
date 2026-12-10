@@ -263,13 +263,18 @@ void hintRow(Canvas& c, const Hint* items, unsigned count, float x, float cy=hin
 
 const char* tr(const Model& m, const char* en) {
     if(!m.arabic)return en;
+    if(!std::strncmp(en,"HTTP 401:",9))return "رفضت NVIDIA رمز تسجيل الدخول (HTTP 401). حدّث تسجيل الدخول ثم أعد محاولة اللعبة.";
+    if(std::strstr(en,"ENTITLEMENT_FAILURE_STATUS"))return "رفضت NVIDIA استحقاق تشغيل اللعبة (HTTP 403). تحقق من الاشتراك وربط متجر اللعبة، ثم أعد المحاولة بعد منح NVIDIA الصلاحية.";
+    if(!std::strncmp(en,"HTTP 403:",9))return "رفضت NVIDIA هذا الطلب (HTTP 403). تحقق من استحقاق الحساب وربط متجر اللعبة، ثم أعد المحاولة.";
     struct Pair { const char* e; const char* a; };
     static constexpr Pair pairs[]={{"HOME","الرئيسية"},{"LIBRARY","مكتبتي"},{"RECENT","الأخيرة"},{"GAMES","الألعاب"},{"SETTINGS","الإعدادات"},{"ACCOUNTS","الحسابات"},
         {"Streaming","البث"},{"Display & audio","الشاشة والصوت"},{"Input & controllers","الإدخال ووحدات التحكم"},{"Cover art & cache","الأغلفة والتخزين"},{"Account","الحساب"},{"Network","الشبكة"},{"Language","اللغة"},
         {"ACCOUNTS","الحسابات"},
         {"English","English"},{"Arabic","العربية"},{"Close app","إغلاق التطبيق"},{"Select","اختيار"},{"Sections","الأقسام"},{"All","الكل"},{"See all","عرض الكل"},
         {"Profiles could not be read","تعذرت قراءة الحسابات"},{"Profile renamed","تم تغيير اسم الملف"},{"Could not rename profile","تعذر تغيير الاسم"},{"Could not add profile","تعذرت إضافة الحساب"},{"Incorrect PIN","الرقم السري غير صحيح"},{"PIN saved","تم حفظ الرقم السري"},{"Could not save PIN","تعذر حفظ الرقم السري"},{"PIN removed","تمت إزالة الرقم السري"},{"Could not remove PIN","تعذرت إزالة الرقم السري"},{"Rename keyboard unavailable","لوحة إعادة التسمية غير متاحة"},{"Rename is available on PS4 keyboard","إعادة التسمية متاحة بلوحة PS4"},{"Switch to another profile before deleting this one","بدّل إلى حساب آخر قبل حذف هذا الحساب"},{"Profile deleted","تم حذف الملف الشخصي"},{"Could not delete profile","تعذر حذف الملف الشخصي"},
-        {"Settings","الإعدادات"},{"Saved on this PS4","تم الحفظ على هذا الجهاز"}};
+        {"Settings","الإعدادات"},{"Saved on this PS4","تم الحفظ على هذا الجهاز"},
+        {"NVIDIA rejected your login token. Refresh it, then retry the game.","رفضت NVIDIA رمز تسجيل الدخول. حدّثه ثم أعد محاولة اللعبة."},
+        {"NVIDIA denied this game entitlement. Check the account subscription and linked game store. Retry after NVIDIA grants access.","رفضت NVIDIA استحقاق هذه اللعبة. تحقق من الاشتراك وربط متجر اللعبة، ثم أعد المحاولة بعد منح NVIDIA الصلاحية."}};
     for(const auto& p:pairs)if(std::strcmp(en,p.e)==0)return p.a;
     return en;
 }
@@ -463,12 +468,24 @@ void backdrop(Canvas& c, const Model& m, Backdrop style, const Game* game, Color
     std::uint32_t name=2166136261U;
     for(const char* p=hero?hero:"";*p;++p)name=(name^static_cast<unsigned char>(*p))*16777619U;
     const std::uint32_t key=motionKey(backdropAnim+static_cast<std::uint32_t>(style),static_cast<std::uint32_t>(tint),name)|1U;
+    static std::uint32_t pendingKey=0;
+    static unsigned stableFrames=0;
     if(backdrops[shownBackdrop].key!=key) {
-        shownBackdrop^=1;
-        if(backdrops[shownBackdrop].key!=key) {
-            buildBackdrop(backdrops[shownBackdrop],style,tint,m,hero);
-            backdrops[shownBackdrop].key=key;
+        if(pendingKey!=key){pendingKey=key;stableFrames=0;}
+        if(backdrops[shownBackdrop].key==0&&backdrops[shownBackdrop^1].key==0)stableFrames=6;
+        if(stableFrames<6)++stableFrames;
+        if(stableFrames>=6) {
+            shownBackdrop^=1;
+            if(backdrops[shownBackdrop].key!=key) {
+                buildBackdrop(backdrops[shownBackdrop],style,tint,m,hero);
+                backdrops[shownBackdrop].key=key;
+            }
+            pendingKey=0;stableFrames=0;
         }
+    } else {pendingKey=0;stableFrames=0;}
+    if(backdrops[shownBackdrop].key!=key) {
+        c.imageDoubled(backdrops[shownBackdrop].pixels,backdropWidth,backdropHeight,255,nullptr);
+        return;
     }
     const auto& previous=backdrops[shownBackdrop^1];
     const float p=previous.key?reveal(m,key,14):1;
@@ -617,15 +634,21 @@ void landscapeGrid(Canvas& c, const Model& m, const CloudView& v) {
     constexpr float x=56, y=228, stepX=300, stepY=198, clipBottom=1032;
     const Clip saved=c.clip();
     c.setClip(0,y-16,1920,clipBottom-y+16);
-    for(unsigned i=0;i<slots;++i) {
-        const float py=std::round(y+(static_cast<float>(i/columns)-scroll)*stepY);
-        const float px=x+(i%columns)*stepX;
-        if(py+landscapeH<y-10||py>=clipBottom) {
-            if(i<v.count&&m.art&&*v.games[i].art)m.art->want(v.games[i].art,art::Kind::tile,m.frame,true);
-            continue;
+    const unsigned rows=(slots+columns-1)/columns;
+    const unsigned firstRow=scroll>1?static_cast<unsigned>(std::floor(scroll))-1:0;
+    const unsigned endRow=std::min(rows,static_cast<unsigned>(std::ceil(scroll+(clipBottom-y)/stepY))+2);
+    for(unsigned row=firstRow;row<endRow;++row) {
+        const float py=std::round(y+(static_cast<float>(row)-scroll)*stepY);
+        const bool visible=py+landscapeH>=y-10&&py<clipBottom;
+        for(unsigned col=0;col<columns;++col) {
+            const unsigned i=row*columns+col;
+            if(i>=slots)break;
+            const float px=x+col*stepX;
+            if(i<v.count) {
+                if(visible)landscapeCard(c,m,v.games[i],px,py,i==focus);
+                else if(m.art&&*v.games[i].art)m.art->want(v.games[i].art,art::Kind::tile,m.frame,true);
+            } else landscapePageCard(c,px,py,v.state==CloudState::loading,v.state==CloudState::failed);
         }
-        if(i<v.count)landscapeCard(c,m,v.games[i],px,py,i==focus);
-        else landscapePageCard(c,px,py,v.state==CloudState::loading,v.state==CloudState::failed);
     }
     {
         const float fx=x+ringColumn*stepX, fy=y+(ringRow-scroll)*stepY;
@@ -671,8 +694,10 @@ Message catalogMessage(const Model& m, char* buffer, std::size_t size) {
     if(m.screen==Screen::catalogLoading)
         return {library?"Loading your library\xE2\x80\xA6":"Loading the live catalog\xE2\x80\xA6",
                 library?PBOX_APP_NAME " is asking NVIDIA for the games on your account.":PBOX_APP_NAME " is asking NVIDIA for the games you can stream.",{},{}};
-    if(m.screen==Screen::catalogError)
-        return {library?"Your library didn\xE2\x80\x99t load":"Catalog unavailable",*v.message?v.message:"No details reported",{Glyph::cross,"Try again",true},{}};
+    if(m.screen==Screen::catalogError) {
+        const char* retry=std::strstr(v.message,"HTTP 401")?"Refresh NVIDIA login":"Try again";
+        return {library?"Your library didn\xE2\x80\x99t load":"Catalog unavailable",*v.message?tr(m,v.message):"No details reported",{Glyph::cross,retry,true},{}};
+    }
     if(v.hasNext) {
         std::snprintf(buffer,size,PBOX_APP_NAME " looked through catalog page %u without finding a game you own. More pages remain, so your library may continue further on.",v.page+1);
         return {"No owned games found yet",buffer,{Glyph::cross,"Keep looking",true},{Glyph::square,"Refresh"}};
@@ -2114,6 +2139,9 @@ void progress(Canvas& c, const Model& m) {
 void failure(Canvas& c, const Model& m) {
     const auto& cv=m.session;
     const Screen s=m.screen;
+    const bool authRejected=std::strstr(cv.message,"HTTP 401")!=nullptr;
+    const bool entitlementDenied=std::strstr(cv.message,"ENTITLEMENT_FAILURE_STATUS")!=nullptr;
+    const char* retryLabel=authRejected?"Refresh NVIDIA login":entitlementDenied?"Retry game":"Try again";
     const Game* game=*cv.current.title?&cv.current:nullptr;
     stageBackground(c,m,game);
     pageLayer(c,m);
@@ -2126,10 +2154,12 @@ void failure(Canvas& c, const Model& m) {
         s==Screen::cleanupFailed?"We couldn\xE2\x80\x99t end the cloud session":"The game didn\xE2\x80\x99t start";
     const char* text=s==Screen::streamEnded?PBOX_APP_NAME " stopped the cloud session, so nothing keeps running on your account. You can try again right away.":
         unplayable?cv.message:s==Screen::cleanupFailed?"It may still be running on your account. End it before starting another game.":
+        authRejected?"NVIDIA rejected your login token. Refresh it, then retry the game.":
+        entitlementDenied?"NVIDIA denied this game entitlement. Check the account subscription and linked game store. Retry after NVIDIA grants access.":
         "The cloud session could not be started or confirmed. You can try again or go back.";
     const unsigned lines=drawWrapped(c,Face::black,72,120,250,80,head,1040,2,face);
     float y=250+lines*80.0f+16;
-    y+=drawWrapped(c,Face::semibold,22,120,y,33,text,900,unplayable?3:2,muted)*33.0f+32;
+    y+=drawWrapped(c,Face::semibold,22,120,y,33,tr(m,text),900,unplayable?3:3,muted)*33.0f+32;
     char second[256]{};
     if(game) {
         char name[48];
@@ -2140,7 +2170,7 @@ void failure(Canvas& c, const Model& m) {
     const float ch=*second?104:72;
     panel(c,120,y,980,ch,26,true);
     c.roundRect(120+18,y+18,4,ch-36,2,coral);
-    fitted(c,Face::mono,17,148,y+36,unplayable?profile:*cv.message?cv.message:"No details reported",930,face);
+    fitted(c,Face::mono,17,148,y+36,unplayable?profile:*cv.message?tr(m,cv.message):"No details reported",930,face);
     if(*second)fitted(c,Face::semibold,16,148,y+70,second,930,muted);
     y+=ch+40;
     if(s==Screen::cleanupFailed&&!unplayable) {
@@ -2149,8 +2179,8 @@ void failure(Canvas& c, const Model& m) {
         actionButton(c,resume,120,y);
         focusRing(c,m,0,120,y,w,72,26);
     } else {
-        const float pw=buttonWidth({Glyph::cross,"Try again",true});
-        actionButton(c,{Glyph::cross,"Try again",true},120,y);
+        const float pw=buttonWidth({Glyph::cross,retryLabel,true});
+        actionButton(c,{Glyph::cross,retryLabel,true},120,y);
         focusRing(c,m,0,120,y,pw,72,26);
         actionButton(c,s==Screen::streamEnded?Button{Glyph::square,"Back to games"}:Button{Glyph::circle,"Back"},120+pw+14,y);
     }
@@ -2163,7 +2193,7 @@ void failure(Canvas& c, const Model& m) {
         const Hint end{Glyph::options,"End session",Glyph::touchpad,"Hold"};
         hintRow(c,&end,1,1800-hintRowWidth(&end,1));
     } else {
-        const Hint right[]={{Glyph::square,"Back to games"},{Glyph::cross,"Try again"}};
+        const Hint right[]={{Glyph::square,"Back to games"},{Glyph::cross,retryLabel}};
         const unsigned n=s==Screen::streamEnded?2:1;
         hintRow(c,right+2-n,n,1800-hintRowWidth(right+2-n,n));
     }

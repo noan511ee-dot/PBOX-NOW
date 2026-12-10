@@ -14,7 +14,7 @@ struct Mock {
  unsigned graphql=0,posts=0,deletes=0,nettests=0,puts=0,lists=0,attempts=0;
  bool reject=false,stopError=false,pollError=false,rejectTrust=false;
  const char* poll=nullptr;std::string body,netBody,catalogBody,putBody,deleteUrl;
- const char* catalog=nullptr;const char* created=nullptr;long stopStatus=200,pollStatus=200,putStatus=200,createStatus=200;
+ const char* catalog=nullptr;const char* created=nullptr;long stopStatus=200,pollStatus=200,putStatus=200,createStatus=200,catalogStatus=200;
  StreamSettings* mutateSettings=nullptr;
  const char* stopBody="{}";
  const char* serverInfo=R"({"requestStatus":{"statusCode":1,"serverId":"GFN-PC"},"metaData":[]})";
@@ -32,8 +32,7 @@ static Response request(void* p,const char* method,const char* url,const char* b
  if(std::strstr(url,"graphql")){m.catalogBody=body;++m.graphql;
   if(!m.byCursor.empty()){auto* root=cJSON_Parse(body);std::string cursor=cJSON_GetObjectItemCaseSensitive(cJSON_GetObjectItemCaseSensitive(root,"variables"),"cursor")->valuestring;cJSON_Delete(root);
    auto found=m.byCursor.find(cursor);if(found==m.byCursor.end()){auto r=response("{}");r.status=500;return r;}return response(found->second);}
-  if(m.catalog)return response(m.catalog);
-  return response(R"({"data":{"apps":{"pageInfo":{"hasNextPage":false,"endCursor":""},"items":[{"title":"Fixture Game","variants":[{"id":"42","appStore":"XBOX"},{"id":"43","appStore":"STEAM"}]}]}}})");}
+  Response r=m.catalog?response(m.catalog):response(R"({"data":{"apps":{"pageInfo":{"hasNextPage":false,"endCursor":""},"items":[{"title":"Fixture Game","variants":[{"id":"42","appStore":"XBOX"},{"id":"43","appStore":"STEAM"}]}]}}})");r.status=m.catalogStatus;return r;}
  if(std::strstr(url,"nettestsession")){++m.nettests;m.netBody=body;return response(R"({"requestStatus":{"statusCode":1},"netTestSession":{"sessionId":"net-fixture"}})");}
  if(!std::strcmp(method,"PUT")){++m.puts;m.putBody=body;auto r=response(m.putResponse);r.status=m.putStatus;return r;}
  if(!std::strcmp(method,"GET")&&std::string(url).ends_with("/v2/session")){++m.lists;auto found=m.listsByUrl.find(url);auto r=response(found==m.listsByUrl.end()?m.remote:found->second);auto status=m.listStatuses.find(url);if(status!=m.listStatuses.end())r.status=status->second;return r;}
@@ -113,6 +112,29 @@ static void conflictTests() {
  }
  {
   Mock mock;mock.createStatus=401;mock.created=R"({"requestStatus":{"statusCode":11}})";Cloud client(request,&mock);client.load("fixture-jwt","fixture-device");client.launch("fixture-jwt","fixture-device",1);assert(!client.view().sessionConflict&&client.view().launchError&&!*client.session().id);
+ }
+}
+static void authorizationFailureTests() {
+ {
+  Mock mock;mock.catalogStatus=401;Cloud client(request,&mock);client.load("fixture-jwt","fixture-device");
+  assert(client.loginRefreshRequired()&&!client.view().launchError&&client.view().state==CloudState::failed);
+  client.dismissLaunchError();assert(!client.loginRefreshRequired()&&!client.view().launchError);
+ }
+ {
+  Mock mock;mock.createStatus=401;mock.created=R"({"requestStatus":{"statusCode":4,"statusDescription":"UNAUTHENTICATED"}})";
+  Cloud client(request,&mock);client.load("fixture-jwt","fixture-device");client.launch("fixture-jwt","fixture-device",1);
+  assert(client.loginRefreshRequired()&&!client.entitlementDenied()&&mock.attempts==1&&mock.posts==1);
+  assert(std::strstr(client.view().message,"HTTP 401")&&std::strstr(client.view().message,"Refresh NVIDIA login"));
+  client.dismissLaunchError();assert(!client.loginRefreshRequired());
+  client.launch("fixture-jwt","fixture-device",2);assert(mock.attempts==2&&mock.posts==2);
+ }
+ {
+  Mock mock;mock.createStatus=403;mock.created=R"({"requestStatus":{"statusCode":18,"statusDescription":"ENTITLEMENT_FAILURE_STATUS"}})";
+  Cloud client(request,&mock);client.load("fixture-jwt","fixture-device");client.launch("fixture-jwt","fixture-device",1);
+  assert(!client.loginRefreshRequired()&&client.entitlementDenied()&&mock.attempts==1&&mock.posts==1);
+  assert(std::strstr(client.view().message,"HTTP 403 code 18 / ENTITLEMENT_FAILURE_STATUS")&&std::strstr(client.view().message,"linked game store"));
+  client.dismissLaunchError();assert(!client.entitlementDenied());
+  client.launch("fixture-jwt","fixture-device",2);assert(mock.attempts==2&&mock.posts==2);
  }
 }
 static void retainedProfileTests() {
@@ -403,10 +425,11 @@ static void regionTests() {
   independent.load("fixture-jwt","fixture-device");
   independent.loadPage(CatalogSource::library,0,"fixture-jwt","fixture-device");
   if(catalogError){browsing.catalog="{}";independent.load("fixture-jwt","fixture-device");}
-  const auto catalog=independent.view(),library=independent.library();
+  auto catalog=std::make_unique<CloudView>(independent.view());
+  auto library=std::make_unique<CloudView>(independent.library());
   browsing.infoStatuses["https://test.geforcenow.com/v2/serverInfo"]=503;
   assert(!independent.refreshRegions("fixture-jwt","fixture-device"));
-  assert(!std::memcmp(&catalog,&independent.view(),sizeof(catalog))&&!std::memcmp(&library,&independent.library(),sizeof(library)));
+  assert(!std::memcmp(catalog.get(),&independent.view(),sizeof(*catalog))&&!std::memcmp(library.get(),&independent.library(),sizeof(*library)));
   // Keep the discovery service down: browsing must still use its cached route.
   browsing.catalog=nullptr;
   const auto graphql=browsing.graphql;
@@ -415,10 +438,11 @@ static void regionTests() {
   independent.loadPage(CatalogSource::library,0,"fixture-jwt","fixture-device");
   assert(independent.view().state==CloudState::catalog&&independent.library().state==CloudState::catalog);
   assert(browsing.graphql==graphql+2&&browsing.urls.size()==requests+2);
-  const auto refreshedCatalog=independent.view(),refreshedLibrary=independent.library();
+  auto refreshedCatalog=std::make_unique<CloudView>(independent.view());
+  auto refreshedLibrary=std::make_unique<CloudView>(independent.library());
   browsing.infoStatuses.clear();
   assert(independent.refreshRegions("fixture-jwt","fixture-device"));
-  assert(!std::memcmp(&refreshedCatalog,&independent.view(),sizeof(catalog))&&!std::memcmp(&refreshedLibrary,&independent.library(),sizeof(library)));
+  assert(!std::memcmp(refreshedCatalog.get(),&independent.view(),sizeof(*refreshedCatalog))&&!std::memcmp(refreshedLibrary.get(),&independent.library(),sizeof(*refreshedLibrary)));
   assert(independent.selectRegion("missing")&&!independent.refreshRegions("fixture-jwt","fixture-device"));
   browsing.catalog=nullptr;
   independent.load("fixture-jwt","fixture-device","Fixture");
@@ -429,7 +453,7 @@ static void regionTests() {
 }
 int main(){
  regionTests();
- requestParityTests();conflictTests();retainedProfileTests();acceptedProfileTests();recoveryTests();progressAndCleanupTests();
+ requestParityTests();conflictTests();authorizationFailureTests();retainedProfileTests();acceptedProfileTests();recoveryTests();progressAndCleanupTests();
  {
   Mock rejectedStop;Cloud client(request,&rejectedStop,trust);client.load("fixture-jwt","fixture-device");
   client.launch("fixture-jwt","fixture-device",1);

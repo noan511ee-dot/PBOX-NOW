@@ -106,6 +106,7 @@ int main() {
         for(unsigned i=0;i<DiskCache::slots;++i)put(disk,i);
         assert(disk.count()==128);assert(hit(disk,0));
         DiskCache reopened(temp.root.c_str());reopened.initialize(scratch.data(),scratch.size());
+        assert(hit(reopened,0));
         put(reopened,128);assert(reopened.count()==128&&hit(reopened,0)&&!hit(reopened,1)&&hit(reopened,128));
         std::size_t physical=0;
         for(unsigned i=0;i<DiskCache::slots;++i)physical+=contents(temp.slot(i)).size();

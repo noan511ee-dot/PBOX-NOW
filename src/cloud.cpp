@@ -355,6 +355,7 @@ void Cloud::clearSession() noexcept {
 }
 void Cloud::reset() noexcept {
     clearSession();remote_={};remoteCount_=0;conflictUntil_=currentNow_=0;recoveryBlocked_=false;
+    authRefreshRequired_=entitlementDenied_=false;
     secureErase(remoteIds_,sizeof(remoteIds_));
     secureErase(linkedStores_,sizeof(linkedStores_));linkedStoreCount_=0;linkedStoresKnown_=false;
     const unsigned revision=view_.revision,libraryRevision=library_.revision;
@@ -424,6 +425,7 @@ bool Cloud::connect(const char* jwt,const char* device,CloudView& target,bool re
     char url[768];std::snprintf(url,sizeof(url),"%sv2/serverInfo",discoveredBase);
     r=request_(context_,"GET",url,nullptr,jwt,device);
     if(r.error)return failTarget(r.error);
+    if(r.status==401){authRefreshRequired_=true;return failTarget("HTTP 401: NVIDIA rejected the login token. Refresh NVIDIA login, then retry the game");}
     if(r.status!=200)return failTarget("Unable to read NVIDIA server information");
     {
         Json info(r);
@@ -450,6 +452,7 @@ bool Cloud::allocationEndpoint(const char* jwt,const char* device,CloudView& tar
         if(std::strcmp(base_,selected)) {
             char url[768];std::snprintf(url,sizeof(url),"%sv2/serverInfo",selected);
             const auto r=request_(context_,"GET",url,nullptr,jwt,device);
+            if(r.status==401){authRefreshRequired_=true;return failed("HTTP 401: NVIDIA rejected the login token. Refresh NVIDIA login, then retry the game");}
             if(r.error||r.status!=200)return failed("Selected region could not be reached. Retry or choose Automatic in Settings > Network");
             Json info(r);if(!cJSON_IsObject(info.p)||(obj(info.p,"requestStatus")&&number(obj(info.p,"requestStatus"),"statusCode")!=1))return failed("Selected region returned invalid server information");
         }
@@ -496,6 +499,7 @@ bool Cloud::fetchPage(CatalogSource source,unsigned page,const char* jwt,const c
     if(library)cJSON_AddStringToObject(cJSON_AddObjectToObject(cJSON_AddObjectToObject(cJSON_AddObjectToObject(cJSON_AddObjectToObject(filters,"variants"),"gfn"),"library"),"status"),"notEquals","NOT_OWNED");
     char* body=cJSON_PrintUnformatted(root);cJSON_Delete(root);if(!body)return failTarget("Out of memory");
     auto r=request_(context_,"POST","https://games.geforce.com/graphql",body,jwt,device);cJSON_free(body);
+    if(r.status==401){authRefreshRequired_=true;return failTarget("HTTP 401: NVIDIA rejected the login token. Refresh NVIDIA login, then retry");}
     if(r.error)return failTarget(r.error);
     char next[sizeof(cursors[0])];std::memcpy(next,cursors[page],sizeof(next));
     const unsigned revision=target.revision;
@@ -587,13 +591,15 @@ void Cloud::launchId(const char* appId,const char* store,const char* jwt,const c
     start(game,jwt,device,now,settings,audioChannels);
 }
 void Cloud::dismissLaunchError() noexcept {
-    if(*session_.id||!view_.launchError)return;
+    if(*session_.id)return;
+    authRefreshRequired_=entitlementDenied_=false;
+    if(!view_.launchError)return;
     view_.launchError=false;view_.state=view_.count?CloudState::catalog:CloudState::idle;copy(view_.message,"Choose a game and store");
 }
 void Cloud::start(const Game& game,const char* jwt,const char* device,std::uint64_t now,const StreamSettings& requested,unsigned audioChannels) noexcept {
     if(*session_.id||view_.state==CloudState::starting||view_.state==CloudState::queued||view_.state==CloudState::ready)return;
     if(recoveryBlocked_){failLaunch("Check the existing cloud session before launching again");return;}
-    view_.current=game;view_.launchError=false;
+    view_.current=game;view_.launchError=false;authRefreshRequired_=entitlementDenied_=false;
     int launchId;if(!appId(game.id,launchId)){failLaunch("Catalog variant has no positive bounded launch ID");return;}
     const StreamSettings settings=requested;
     if(validateSettings(settings)!=SettingsError::none){failLaunch("Invalid stream settings");return;}
@@ -831,6 +837,13 @@ bool Cloud::parseSession(const Response& r) noexcept {
     }
     const auto* requestStatus=obj(root.p,"requestStatus");
     const bool patching=r.status>=200&&r.status<300&&number(requestStatus,"statusCode")==41&&std::strstr(str(requestStatus,"statusDescription"),"APP_PATCHING_STATUS");
+    const char* statusDescription=str(requestStatus,"statusDescription");
+    const int statusCode=number(requestStatus,"statusCode",-1);
+    const bool entitlementFailure=statusCode==18||containsInsensitive(statusDescription,"ENTITLEMENT_FAILURE_STATUS")||
+        containsInsensitive(str(requestStatus,"unifiedErrorCode"),"ENTITLEMENT_FAILURE_STATUS");
+    if(r.status==401){authRefreshRequired_=true;failLaunch("HTTP 401: NVIDIA rejected the session token. Choose Refresh NVIDIA login, then retry the game");return false;}
+    if(r.status==403&&entitlementFailure){entitlementDenied_=true;failLaunch("HTTP 403 code 18 / ENTITLEMENT_FAILURE_STATUS: NVIDIA denied this game entitlement. Check the account subscription and linked game store, then retry after NVIDIA grants access");return false;}
+    if(r.status==403){failLaunch("HTTP 403: NVIDIA denied this request. Check the account entitlement and linked game store, then retry");return false;}
     if(!patching&&(r.status<200||r.status>=300||number(requestStatus,"statusCode")!=1)){char text[192];const auto* status=requestStatus;
         // Only bounded error fields reach the UI. Never log the response/token/session ID.
         std::snprintf(text,sizeof(text),"HTTP %ld code %d / %.64s / unified %.24s / session %d",
