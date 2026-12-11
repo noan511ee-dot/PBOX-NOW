@@ -674,6 +674,15 @@ bool scenarios(ps5::demo::Canvas& canvas) noexcept {
     press(PS5_PAD_BUTTON_CIRCLE);
     assert(take()==0&&!http.cancelled);
     http.cancelled=false;
+    section=Section::settings;settingsPane=SettingsPane::language;settingsContent=false;settingsRow=0;
+    testButtons=0;draw(canvas);
+    press(PS5_PAD_BUTTON_DOWN);
+    assert(settingsPane==SettingsPane::support&&opennow::ui::settingsPanes==9);
+    assert(opennow::ui::settingsRows(SettingsPane::support)==0);
+    testButtons=0;draw(canvas);
+    assert(current()==Screen::settings);
+    press(PS5_PAD_BUTTON_CROSS);assert(!settingsContent);
+    settingsPane=SettingsPane::account;testButtons=0;draw(canvas);
     section=Section::library;
 
     static opennow::art::Cache testArt(noFetch,nullptr);

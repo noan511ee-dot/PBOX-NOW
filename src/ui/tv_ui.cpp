@@ -364,6 +364,11 @@ const char* tr(const Model& m, const char* en) {
     static constexpr Pair pairs[]={{"HOME","الرئيسية"},{"LIBRARY","مكتبتي"},{"RECENT","الأخيرة"},{"GAMES","الألعاب"},{"SETTINGS","الإعدادات"},{"ACCOUNTS","الحسابات"},
         {"Streaming","البث"},{"Display & audio","الشاشة والصوت"},{"Input & controllers","الإدخال ووحدات التحكم"},{"Cover art & cache","الأغلفة والتخزين"},{"Account","الحساب"},{"Network","الشبكة"},{"Language","اللغة"},
         {"Supported by GeForce NOW","منصات يدعمها GeForce NOW"},{"Store linking is managed by NVIDIA","إدارة ربط المتاجر تتم لدى NVIDIA"},
+        {"Technical support","الدعم الفني"},{"PBOX-NOW Telegram channel","قناة PBOX-NOW على تيليجرام"},
+        {"Support, updates and news","الدعم والتحديثات والأخبار"},
+        {"For any issue, updates and news are posted there first.","لأي مشكلة أو للاطلاع على التحديثات والأخبار، ننشرها هناك أولًا بأول."},
+        {"Telegram channel","قناة تيليجرام"},{"Scan to open Telegram","امسح الرمز لفتح تيليجرام"},
+        {"Could not generate the Telegram QR code.","تعذر إنشاء رمز QR لقناة تيليجرام."},
         {"Use the QR code to open NVIDIA Connections and link or unlink accounts. PBOX-NOW cannot authorize store accounts directly.","امسح الرمز لفتح صفحة اتصالات NVIDIA وربط الحسابات أو إلغاء ربطها. لا يستطيع PBOX-NOW تفويض حسابات المتاجر مباشرةً."},
         {"Update notifications","إشعارات التحديث"},{"Show a notice when a newer version is available.","عرض تنبيه عند توفر إصدار أحدث."},
         {"Enabled","مفعّل"},{"Disabled","متوقف"},{"An update notice appears after sign-in.","يظهر تنبيه التحديث بعد تسجيل الدخول."},{"Disable notifications","إيقاف التنبيهات"},
@@ -1634,6 +1639,35 @@ void accountPane(Canvas& c, const Model& m) {
     y+=98;
     label(c,Face::semibold,15,rowsX+22,y,"An update notice appears after sign-in.",muted);
 }
+void supportPane(Canvas& c, const Model& m) {
+    const float x=rowsX,y=rowsTop+12,w=rowsW,h=520;
+    panel(c,x,y,w,h,34);
+    const float textX=x+42,qrX=x+w-322,qrY=y+62;
+    eyebrow(c,textX,y+62,tr(m,"PBOX-NOW Telegram channel"),accent,15,760);
+    label(c,Face::black,32,textX,y+116,tr(m,"Support, updates and news"),face,-0.01f);
+    wrappedText(c,Face::semibold,22,textX,y+164,32,tr(m,"For any issue, updates and news are posted there first."),w-430,4,muted);
+    eyebrow(c,textX,y+312,tr(m,"Telegram channel"),muted,14);
+    fitted(c,Face::mono,24,textX,y+354,"https://t.me/pboxps4",w-430,accent,0.04f);
+
+    panel(c,qrX,qrY,280,332,26);
+    labelCenter(c,Face::bold,16,qrX+140,qrY+25,tr(m,"Scan to open Telegram"),accent);
+    static unsigned char temp[qrcodegen_BUFFER_LEN_MAX],qr[qrcodegen_BUFFER_LEN_MAX];
+    static bool attempted=false,valid=false;
+    if(!attempted) {
+        valid=qrcodegen_encodeText("https://t.me/pboxps4",temp,qr,qrcodegen_Ecc_MEDIUM,1,20,qrcodegen_Mask_AUTO,true);
+        attempted=true;
+    }
+    if(valid) {
+        const int size=qrcodegen_getSize(qr),module=std::max(3,188/size);
+        const float origin=qrX+140-module*size/2.0f,top=qrY+144-module*size/2.0f;
+        c.roundRect(qrX+36,qrY+48,208,192,10,face);
+        for(int qy=0;qy<size;++qy)for(int qx=0;qx<size;++qx)
+            if(qrcodegen_getModule(qr,qx,qy))c.rectangle(static_cast<unsigned>(origin+qx*module),static_cast<unsigned>(top+qy*module),module,module,black);
+    } else {
+        wrappedText(c,Face::semibold,16,qrX+24,qrY+140,23,tr(m,"Could not generate the Telegram QR code."),232,3,coral);
+    }
+    labelCenter(c,Face::mono,17,qrX+140,qrY+278,"t.me/pboxps4",face);
+}
 void languagePane(Canvas& c, const Model& m) {
     const float y=rowsTop; const float rx=rowsX+rowsW-22;
     rowFrame(c,m,rowsX,y,rowsW,96,m.settingsContent&&m.settingsRow==0);
@@ -1673,7 +1707,7 @@ void paneIcon(Canvas& c, SettingsPane pane, float x, float cy) {
     constexpr float s=32;
     const float cx=x+s/2;
     const Color tone=pane==SettingsPane::stream?accent:pane==SettingsPane::display?yellow:pane==SettingsPane::controller?accent:
-                     pane==SettingsPane::cache?coral:pane==SettingsPane::account?violet:face;
+                     pane==SettingsPane::cache?coral:pane==SettingsPane::account?violet:pane==SettingsPane::support?accent:face;
     c.roundRect(x,cy-s/2,s,s,9,tone);
     switch(pane) {
     case SettingsPane::stream: {const float p[]={cx-4,cy-7,cx+7,cy,cx-4,cy+7};c.polygon(p,3,faceText);break;}
@@ -1692,6 +1726,11 @@ void paneIcon(Canvas& c, SettingsPane pane, float x, float cy) {
     case SettingsPane::account: c.disc(cx,cy-3.5f,4,faceText);c.roundRect(cx-7,cy+2,14,7,3.5f,faceText);break;
     case SettingsPane::network: c.ring(cx,cy,10,2,faceText);c.line(cx-10,cy,cx+10,cy,2,faceText);c.line(cx,cy-10,cx,cy+10,2,faceText);break;
     case SettingsPane::language: labelCenter(c,Face::black,18,cx,cy,"A",faceText);break;
+    case SettingsPane::support:
+        c.roundRect(cx-9,cy-8,18,14,5,faceText);
+        c.line(cx-4,cy+6,cx-8,cy+10,2.5f,faceText);
+        c.disc(cx-4,cy-1,1.5f,tone);c.disc(cx,cy-1,1.5f,tone);c.disc(cx+4,cy-1,1.5f,tone);
+        break;
     }
 }
 const char* paneName(SettingsPane pane) {
@@ -1705,6 +1744,7 @@ const char* paneName(SettingsPane pane) {
     case SettingsPane::about: return "";
     case SettingsPane::network: return "Network";
     case SettingsPane::language: return "Language";
+    case SettingsPane::support: return "Technical support";
     }
     return "";
 }
@@ -2005,6 +2045,7 @@ void settings(Canvas& c, const Model& m) {
     case SettingsPane::account: accountPane(c,m);break;
     case SettingsPane::network: networkPane(c,m);break;
     case SettingsPane::language: languagePane(c,m);break;
+    case SettingsPane::support: supportPane(c,m);break;
     }
     const bool dialog=settingsDialog(m);
     const unsigned rows=settingsRows(m.pane);
@@ -2646,6 +2687,7 @@ unsigned settingsRows(SettingsPane pane) noexcept {
     case SettingsPane::network: return 2;
     case SettingsPane::language: return 1;
     case SettingsPane::account: return 2;
+    case SettingsPane::support: return 0;
 #ifdef OPENNOW_PS4
     case SettingsPane::display: return 1;   // Draw the screen with the GPU
 #else
