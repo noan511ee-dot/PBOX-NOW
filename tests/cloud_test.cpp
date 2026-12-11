@@ -89,6 +89,18 @@ static void requestParityTests() {
   auto* differentBody=cJSON_Parse(linked.body.c_str());
   assert(cJSON_IsFalse(cJSON_GetObjectItemCaseSensitive(cJSON_GetObjectItemCaseSensitive(differentBody,"sessionRequestData"),"accountLinked")));
   cJSON_Delete(differentBody);assert(account.stop("fixture-jwt","fixture-device"));
+  const char* aliases[][2]={{"UPLAY","UBISOFT_CONNECT"},{"BATTLENET","BATTLE_NET"},{"EPIC","EPIC_GAMES_STORE"},
+      {"XBOX","MICROSOFT_XBOX"},{"XBOX","XBOX_LIVE"},{"GOG","GOG_GALAXY"},{"EA","ORIGIN"},
+      {"STEAM","STEAM_STORE"},{"GAIJIN","GAIJIN_NET"}};
+  for(const auto& alias:aliases) {
+   const auto fixture=std::string(R"({"data":{"apps":{"pageInfo":{"hasNextPage":false,"endCursor":""},"items":[{"title":"Alias fixture","variants":[{"id":"42","appStore":")")+
+       alias[0]+R"(","gfn":{"library":{"status":"NOT_OWNED"}}}]}]},"userAccount":{"storesData":[{"store":")"+
+       alias[1]+R"("}]}}})";
+   linked.catalog=fixture.c_str();account.load("fixture-jwt","fixture-device");account.launch("fixture-jwt","fixture-device",1);
+   auto* aliasBody=cJSON_Parse(linked.body.c_str());assert(aliasBody);
+   assert(cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(cJSON_GetObjectItemCaseSensitive(aliasBody,"sessionRequestData"),"accountLinked")));
+   cJSON_Delete(aliasBody);assert(account.stop("fixture-jwt","fixture-device"));
+  }
  }
  for(const char* id:{"0","2147483648","99999999999999999999999999999999999999999","-42","2147483647"}) {
   const auto catalog=std::string(R"({"data":{"apps":{"pageInfo":{"hasNextPage":false,"endCursor":""},"items":[{"title":"ID fixture","variants":[{"id":")")+id+R"(","appStore":"STEAM"}]}]}}})";

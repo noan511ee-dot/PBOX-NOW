@@ -5,6 +5,7 @@
 #undef main
 #include "../src/ui/font.hpp"
 #include "../src/ui/artwork_disk.hpp"
+#include "../src/ui/store_marks.hpp"
 #include <cassert>
 #include <filesystem>
 #include <vector>
@@ -1033,4 +1034,15 @@ bool scenarios(ps5::demo::Canvas& canvas) noexcept {
 }
 }
 
-int main() {ps5::demo::run(scenarios,"Native controller checks");}
+int main() {
+    using opennow::ui::marks::Store;
+    assert(opennow::ui::marks::storeKey("Ubisoft Connect") == Store::ubisoft);
+    assert(opennow::ui::marks::storeKey("Epic Games Store") == Store::epic);
+    assert(opennow::ui::marks::storeKey("Microsoft Xbox") == Store::xbox);
+    assert(opennow::ui::marks::storeKey("Xbox Live") == Store::xbox);
+    assert(opennow::ui::marks::storeKey("GOG Galaxy") == Store::gog);
+    assert(opennow::ui::marks::storeKey("EA App") == Store::ea);
+    assert(opennow::ui::marks::storeKey("Steam Store") == Store::steam);
+    assert(opennow::ui::marks::storeKey("Gaijin.net") == Store::gaijin);
+    ps5::demo::run(scenarios,"Native controller checks");
+}

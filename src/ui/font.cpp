@@ -49,6 +49,10 @@ Glyph cache[slots]; unsigned char* arena=nullptr; std::size_t arenaUsed=0; unsig
 unsigned char* readFile(const char* path) noexcept { FILE* f=std::fopen(path,"rb"); if(!f)return nullptr; unsigned char* d=nullptr; if(!std::fseek(f,0,SEEK_END)){long n=std::ftell(f);if(n>0&&n<(4<<20)&&!std::fseek(f,0,SEEK_SET)){d=static_cast<unsigned char*>(std::malloc(n));if(d&&std::fread(d,1,n,f)!=static_cast<std::size_t>(n)){std::free(d);d=nullptr;}}} std::fclose(f);return d; }
 Loaded& at(Face f,bool ar) noexcept {return ar?arabicFaces[static_cast<unsigned>(f)]:faces[static_cast<unsigned>(f)];}
 bool isArabic(char32_t c) noexcept {return (c>=0x0600&&c<=0x06ff)||(c>=0x0750&&c<=0x077f)||(c>=0x08a0&&c<=0x08ff)||(c>=0xfb50&&c<=0xfdff)||(c>=0xfe70&&c<=0xfeff);}
+bool isLeftToRight(char32_t c) noexcept {
+    return (c>='A'&&c<='Z')||(c>='a'&&c<='z')||(c>='0'&&c<='9')||
+           (c>=0x00c0&&c<=0x02af)||(c>=0x0370&&c<=0x052f)||(c>=0x1e00&&c<=0x1eff);
+}
 // Return an Arabic Presentation Forms-B glyph. stb_truetype has no OpenType shaping;
 // these contextual forms provide connected letters while keeping the renderer tiny.
 char32_t arabicForm(char32_t c,bool joinPrev,bool joinNext) noexcept {
@@ -60,9 +64,43 @@ char32_t arabicForm(char32_t c,bool joinPrev,bool joinNext) noexcept {
 std::string_view shaped(std::string_view text) noexcept {
     static thread_local char out[4096]; static thread_local std::array<char32_t,1024> cps; unsigned n=0; bool any=false;
     for(std::size_t i=0;i<text.size()&&n<cps.size();){cps[n++]=nextCodepoint(text,i);any|=isArabic(cps[n-1]);}
-    if(!any)return text; unsigned bytes=0;
-    // Reverse the visual run and choose forms from logical neighbours.
-    for(unsigned ri=n;ri>0;--ri){unsigned i=ri-1;char32_t cp=cps[i];bool jp=i>0&&isArabic(cps[i-1]);bool jn=i+1<n&&isArabic(cps[i+1]);cp=arabicForm(cp,jp,jn);if(cp<0x80){if(bytes+1<sizeof(out))out[bytes++]=static_cast<char>(cp);}else if(cp<0x800&&bytes+2<sizeof(out)){out[bytes++]=char(0xC0|(cp>>6));out[bytes++]=char(0x80|(cp&63));}else if(bytes+3<sizeof(out)){out[bytes++]=char(0xE0|(cp>>12));out[bytes++]=char(0x80|((cp>>6)&63));out[bytes++]=char(0x80|(cp&63));}}
+    if(!any)return text;
+    static thread_local std::array<int,1024> directions;
+    for(unsigned i=0;i<n;++i)directions[i]=isArabic(cps[i])?1:isLeftToRight(cps[i])?2:0;
+    for(unsigned i=0;i<n;++i)if(!directions[i]) {
+        int previous=0,next=0;
+        for(unsigned j=i;j>0&&!previous;){--j;previous=directions[j];}
+        for(unsigned j=i+1;j<n&&!next;++j)next=directions[j];
+        if(previous==next)directions[i]=previous;
+        else if(!previous)directions[i]=next;
+        else if(!next)directions[i]=previous;
+    }
+    struct Run {unsigned begin,end;int direction;};
+    static thread_local std::array<Run,1024> runs;unsigned runCount=0;
+    for(unsigned i=0;i<n;) {
+        const int direction=directions[i];
+        unsigned end=i+1;
+        while(end<n&&directions[end]==direction)++end;
+        runs[runCount++]={i,end,direction};i=end;
+    }
+    unsigned bytes=0;
+    const auto append=[&](char32_t cp) {
+        if(cp<0x80){if(bytes+1<sizeof(out))out[bytes++]=static_cast<char>(cp);}
+        else if(cp<0x800&&bytes+2<sizeof(out)){out[bytes++]=char(0xC0|(cp>>6));out[bytes++]=char(0x80|(cp&63));}
+        else if(cp<0x10000&&bytes+3<sizeof(out)){out[bytes++]=char(0xE0|(cp>>12));out[bytes++]=char(0x80|((cp>>6)&63));out[bytes++]=char(0x80|(cp&63));}
+        else if(cp<=0x10ffff&&bytes+4<sizeof(out)){out[bytes++]=char(0xF0|(cp>>18));out[bytes++]=char(0x80|((cp>>12)&63));out[bytes++]=char(0x80|((cp>>6)&63));out[bytes++]=char(0x80|(cp&63));}
+    };
+    // RTL base order reverses directional runs, not their contents indiscriminately:
+    // Arabic glyphs reverse and shape; Latin words, numbers and neutral runs stay intact.
+    for(unsigned ri=runCount;ri>0;--ri) {
+        const auto run=runs[ri-1];
+        if(run.direction==1)for(unsigned i=run.end;i>run.begin;--i) {
+            const unsigned index=i-1;const bool joinPrev=index>0&&isArabic(cps[index-1]);
+            const bool joinNext=index+1<n&&isArabic(cps[index+1]);
+            append(arabicForm(cps[index],joinPrev,joinNext));
+        }
+        else for(unsigned i=run.begin;i<run.end;++i)append(cps[i]);
+    }
     return {out,bytes};
 }
 float scaleFor(Face f,float size,bool ar=false) noexcept {return stbtt_ScaleForMappingEmToPixels(&at(f,ar).info,size);}

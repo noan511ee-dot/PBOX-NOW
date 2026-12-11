@@ -297,7 +297,12 @@ bool isFavoriteId(const char* id) {
     return false;
 }
 void markFavorites(opennow::CloudView& view) {
-    for(unsigned i=0;i<view.count;++i)view.games[i].favorite=isFavoriteId(view.games[i].id);
+    bool changed=false;
+    for(unsigned i=0;i<view.count;++i) {
+        const bool favorite=isFavoriteId(view.games[i].id);
+        if(view.games[i].favorite!=favorite){view.games[i].favorite=favorite;changed=true;}
+    }
+    if(changed)++view.generation;
 }
 void rebuildFavoritesLocked() {
     const unsigned revision=publishedFavorites.revision;
@@ -1345,6 +1350,26 @@ void syncCatalog(opennow::CloudView& dst,const opennow::CloudView& src) {
     dst.current=src.current;
     std::memcpy(dst.message,src.message,sizeof(dst.message));
 }
+struct CloudUiStamp {
+    opennow::CloudState state=opennow::CloudState::idle;
+    unsigned generation=0,revision=0,count=0,selected=0,page=0;
+    int queuePosition=-1,setupStep=-1;
+    bool hasNext=false,mergedCatalog=false,launchError=false,sessionConflict=false;
+    opennow::Game current{};
+    char message[192]{};
+    bool matches(const opennow::CloudView& view) const noexcept {
+        return state==view.state&&generation==view.generation&&revision==view.revision&&count==view.count&&selected==view.selected&&page==view.page&&
+            queuePosition==view.queuePosition&&setupStep==view.setupStep&&hasNext==view.hasNext&&mergedCatalog==view.mergedCatalog&&
+            launchError==view.launchError&&sessionConflict==view.sessionConflict&&std::memcmp(&current,&view.current,sizeof(current))==0&&
+            std::strcmp(message,view.message)==0;
+    }
+    void capture(const opennow::CloudView& view) noexcept {
+        state=view.state;generation=view.generation;revision=view.revision;count=view.count;selected=view.selected;page=view.page;
+        queuePosition=view.queuePosition;setupStep=view.setupStep;hasNext=view.hasNext;mergedCatalog=view.mergedCatalog;
+        launchError=view.launchError;sessionConflict=view.sessionConflict;current=view.current;
+        std::memcpy(message,view.message,sizeof(message));
+    }
+};
 bool draw(ps5::demo::Canvas& c) noexcept {
     if (pad<0) {
         int user=-1;
@@ -2061,8 +2086,7 @@ bool draw(ps5::demo::Canvas& c) noexcept {
         return true;
     }
 #endif
-    static opennow::CloudView previousCloud,previousLibrary;
-    static unsigned previousRecent=~0U;
+    static CloudUiStamp previousCloud,previousLibrary,previousRecent,previousFavorites;
     static opennow::View previous;
     static opennow::StreamSettings previousDefaults,previousLaunch;
     static unsigned previousArt=~0U,previousTile=~0U;
@@ -2086,12 +2110,12 @@ bool draw(ps5::demo::Canvas& c) noexcept {
     constexpr bool noteSame=true;
 #endif
     if(!first&&!input&&noteSame&&!uiMotion.animating()&&artGeneration==previousArt&&std::memcmp(&previous,&v,sizeof(v))==0&&
-       std::memcmp(&previousCloud,&cv,sizeof(cv))==0&&std::memcmp(&previousLibrary,&lv,sizeof(lv))==0&&previousRecent==rv.revision&&
+       previousCloud.matches(cv)&&previousLibrary.matches(lv)&&previousRecent.matches(rv)&&previousFavorites.matches(fv)&&
        previousDefaults==defaults&&previousLaunch==launch&&std::memcmp(&previousSettings,&settings,sizeof(settings))==0&&previousAudio==audio&&
        previousReady==inputReady&&previousKeyboard==keyboard.open&&diskSame&&previousTile==tile.revision&&
        std::memcmp(&previousNetwork,&network,sizeof(network))==0)
         return false;
-    first=false;previous=v;previousCloud=cv;previousLibrary=lv;previousRecent=rv.revision;previousDefaults=defaults;previousLaunch=launch;previousDisk=disk;
+    first=false;previous=v;previousCloud.capture(cv);previousLibrary.capture(lv);previousRecent.capture(rv);previousFavorites.capture(fv);previousDefaults=defaults;previousLaunch=launch;previousDisk=disk;
     previousSettings=settings;previousAudio=audio;previousArt=artGeneration;previousTile=tile.revision;previousReady=inputReady;previousKeyboard=keyboard.open;
     previousNetwork=network;
 #ifndef OPENNOW_HOST_PREVIEW

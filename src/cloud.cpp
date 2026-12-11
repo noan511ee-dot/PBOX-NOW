@@ -234,9 +234,14 @@ void normalizedStore(const char* source,char (&out)[48]) noexcept {
         out[n++]=c;
     }
     out[n]=0;
-    if(!std::strcmp(out,"UBISOFT")||!std::strcmp(out,"UBISOFT_CONNECT"))copy(out,"UPLAY");
+    if(!std::strcmp(out,"UBISOFT")||!std::strcmp(out,"UBISOFT_CONNECT")||!std::strcmp(out,"UBISOFT_CONNECT_PC"))copy(out,"UPLAY");
     else if(!std::strcmp(out,"BATTLE_NET")||!std::strcmp(out,"BLIZZARD"))copy(out,"BATTLENET");
-    else if(!std::strcmp(out,"EPIC_GAMES")||!std::strcmp(out,"EPIC_GAMES_STORE"))copy(out,"EPIC");
+    else if(!std::strcmp(out,"EPIC_GAMES")||!std::strcmp(out,"EPIC_GAMES_STORE")||!std::strcmp(out,"EPICGAMESSTORE"))copy(out,"EPIC");
+    else if(!std::strcmp(out,"MICROSOFT_STORE")||!std::strcmp(out,"MICROSOFT_XBOX")||!std::strcmp(out,"XBOX_LIVE")||!std::strcmp(out,"XBOX_APP"))copy(out,"XBOX");
+    else if(!std::strcmp(out,"GOG_GALAXY"))copy(out,"GOG");
+    else if(!std::strcmp(out,"EA_APP")||!std::strcmp(out,"ORIGIN"))copy(out,"EA");
+    else if(!std::strcmp(out,"STEAM_STORE")||!std::strcmp(out,"STEAM_CLIENT"))copy(out,"STEAM");
+    else if(!std::strcmp(out,"GAIJIN_NET"))copy(out,"GAIJIN");
 }
 bool parseLinkedStores(const cJSON* root,char (&stores)[32][48],unsigned& count) noexcept {
     count=0;const auto* account=obj(obj(root,"data"),"userAccount");const auto* entries=obj(account,"storesData");
