@@ -112,5 +112,14 @@ int main() {
         result=opennow::Http::request(&http,"GET",bad,nullptr,"synthetic-token","synthetic-device");
         assert(result.error&&performed==learned);
     }
-    std::puts("CloudMatch HTTP identity, content types, PUT bodies and header rejection passed");
+    reset();result=opennow::Http::request(&http,"GET","https://api.github.com/repos/noan511ee-dot/PBOX-NOW/releases/latest",nullptr,nullptr,nullptr);
+    assert(!result.error&&timeout==5&&headers["Accept"]=="application/vnd.github+json"&&headers["X-GitHub-Api-Version"]=="2022-11-28");
+    assert(!headers.count("Authorization")&&!headers.count("Origin"));
+    const auto updateCount=performed;
+    for(const char* bad:{"https://api.github.com/repos/noan511ee-dot/PBOX-NOW/releases/latest?x=1",
+                         "https://api.github.com/repos/other/repo/releases/latest"}) {
+        result=opennow::Http::request(&http,"GET",bad,nullptr,nullptr,nullptr);
+        assert(result.error&&performed==updateCount);
+    }
+    std::puts("CloudMatch HTTP identity, pinned GitHub update endpoint, content types and header rejection passed");
 }

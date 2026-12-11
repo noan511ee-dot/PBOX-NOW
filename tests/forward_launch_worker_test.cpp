@@ -153,6 +153,10 @@ bool Http::allowCloudEndpoint(void*,const char* url) noexcept {
     return true;
 }
 Response Http::request(void*,const char* method,const char* url,const char* body,const char* bearer,const char* device) noexcept {
+    if(!std::strcmp(url,"https://api.github.com/repos/noan511ee-dot/PBOX-NOW/releases/latest")) {
+        assert(!std::strcmp(method,"GET")&&!body&&!bearer&&!device);
+        return reply(R"({"tag_name":"v02.00","body":"Test fixture","draft":false,"prerelease":false})");
+    }
     if(std::strstr(url,"/device/authorize"))return reply(challenge);
     if(std::strstr(url,"/token")) {
         if(!seed) {

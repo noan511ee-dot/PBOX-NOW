@@ -49,6 +49,13 @@ struct StreamStore {
         if(info.saveError)return;
         saved=next;
     }
+    void updateNotifications(const char* path,bool wanted) noexcept {
+        if(saved.updateNotifications==wanted)return;
+        auto next=saved;next.updateNotifications=wanted;
+        info.saveError=settingsFile::save(path,next);
+        if(info.saveError)return;
+        saved=next;
+    }
     void artwork(const char* path,bool wanted) noexcept {
         if(wanted==artworkSaved){artworkPending=false;artworkRetryDelay=0;return;}
         if(!artworkPending||pendingArtwork!=wanted){artworkPending=true;pendingArtwork=wanted;artworkRetryDelay=0;}

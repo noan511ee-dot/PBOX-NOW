@@ -119,7 +119,7 @@ Bytes version5(const settingsFile::Saved& saved) {
     return bytes;
 }
 
-Bytes current(const settingsFile::Saved& saved) {
+Bytes version6(const settingsFile::Saved& saved) {
     auto bytes=version5(saved);
     bytes.resize(68+regionNameSize);
     set32(bytes,4,6);
@@ -127,9 +127,18 @@ Bytes current(const settingsFile::Saved& saved) {
     append32(bytes,0);append32(bytes,0);sign(bytes);
     return bytes;
 }
+Bytes current(const settingsFile::Saved& saved) {
+    auto bytes=version5(saved);
+    bytes.resize(68+regionNameSize);
+    set32(bytes,4,7);
+    append32(bytes,static_cast<std::uint32_t>(saved.language));
+    append32(bytes,saved.updateNotifications?1U:0U);
+    append32(bytes,0);append32(bytes,0);sign(bytes);
+    return bytes;
+}
 
 void assertDefault(const settingsFile::Saved& saved) {
-    assert(!saved.hasSettings&&saved.settings==StreamSettings{}&&saved.artworkCache&&!*saved.region);
+    assert(!saved.hasSettings&&saved.settings==StreamSettings{}&&saved.artworkCache&&!*saved.region&&saved.updateNotifications);
 }
 
 void assertCorrupt(const std::string& path,const Bytes& bytes) {
@@ -151,8 +160,9 @@ void assertRoundtrip(const std::string& path,const settingsFile::Saved& expected
     assert(saved.hasSettings==expected.hasSettings&&saved.settings==expected.settings&&saved.artworkCache==expected.artworkCache);
     assert(!std::strcmp(saved.region,expected.region));
     assert(saved.language==expected.language);
+    assert(saved.updateNotifications==expected.updateNotifications);
     struct stat info{};
-    assert(::stat(path.c_str(),&info)==0&&(info.st_mode&0777)==0600&&info.st_size==208);
+    assert(::stat(path.c_str(),&info)==0&&(info.st_mode&0777)==0600&&info.st_size==212);
     assert(::lstat((path+".tmp").c_str(),&info)==-1&&errno==ENOENT);
     drainNotifications();
 }
@@ -241,9 +251,12 @@ int main() {
     const auto v3=version3(custom);
     const auto v4=version4(custom);
     const auto v5=version5(custom);
-    const auto v6=current(custom);
+    const auto v6=version6(custom);
+    const auto v7=current(custom);
     auto arabic=custom;arabic.language=settingsFile::Language::arabic;
     assertRoundtrip(path,arabic);
+    auto notificationsOff=custom;notificationsOff.updateNotifications=false;
+    assertRoundtrip(path,notificationsOff);
     for(const auto& bytes:{v2,v3,v4}) {
         writeRaw(path,bytes);
         assert(settingsFile::load(path.c_str(),saved)==settingsFile::Status::loaded);
@@ -251,6 +264,15 @@ int main() {
         assert(!*saved.region);
         assertRoundtrip(path,saved);
     }
+    for(const auto& bytes:{v5,v6}) {
+        writeRaw(path,bytes);
+        assert(settingsFile::load(path.c_str(),saved)==settingsFile::Status::loaded);
+        assert(saved.settings==custom.settings&&saved.updateNotifications);
+        assertRoundtrip(path,saved);
+    }
+    writeRaw(path,v7);
+    assert(settingsFile::load(path.c_str(),saved)==settingsFile::Status::loaded&&saved.updateNotifications);
+    assertRoundtrip(path,saved);
     for(int left:{0,5,50})for(int right:{0,5,50})for(int intensity:{0,100})for(int sensitivity:{10,100,300})for(bool persist:{false,true}) {
         auto tuned=custom;
         tuned.settings.controller_left_deadzone=left;
@@ -264,7 +286,7 @@ int main() {
                     {48,0xffffffffU},{52,0xffffffffU},{56,0xffffffffU},{60,0xffffffffU},{64,0xffffffffU}}) {
         auto bytes=v4;set32(bytes,field.first,field.second);sign(bytes);assertCorrupt(path,bytes);
     }
-    for(const auto& valid:{v1,v2,v3,v4,v5,v6}) {
+    for(const auto& valid:{v1,v2,v3,v4,v5,v6,v7}) {
         for(std::size_t size=0;size<valid.size();++size)
             assertCorrupt(path,Bytes(valid.begin(),valid.begin()+size));
         auto bytes=valid;
@@ -281,13 +303,13 @@ int main() {
         bytes[0]='X';
         sign(bytes);
         assertCorrupt(path,bytes);
-        for(auto version:{0U,7U,0xffffffffU}) {
+        for(auto version:{0U,8U,0xffffffffU}) {
             bytes=valid;
             set32(bytes,4,version);
             sign(bytes);
             assertCorrupt(path,bytes);
         }
-        for(auto version:{1U,2U,3U,4U,5U}) {
+        for(auto version:{1U,2U,3U,4U,5U,6U,7U}) {
             if(version==valid[4])continue;
             bytes=valid;
             set32(bytes,4,version);
@@ -297,6 +319,7 @@ int main() {
     }
     for(auto profile:{static_cast<std::uint32_t>(StreamProfile::count),1000U,0xffffffffU})
         assertCorrupt(path,legacy(profile));
+    for(auto value:{2U,0xffffffffU}) {auto bytes=v7;set32(bytes,200,value);sign(bytes);assertCorrupt(path,bytes);}
 
     for(const auto& valid:{v2,v3,v4}) {
         for(std::size_t offset:{8,12,32,36,40}) {
@@ -460,5 +483,5 @@ int main() {
     assert(readRaw(account)==Bytes({'t','o','k','e','n'}));
     assert(::unlink(account.c_str())==0);
     assert(::rmdir(root)==0);
-    std::puts("V1-V4 migration, V5 region preferences, corruption, atomic saves and account isolation passed");
+    std::puts("V1-V6 migration, V7 update preference, corruption, atomic saves and account isolation passed");
 }

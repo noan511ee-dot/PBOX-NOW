@@ -2,7 +2,7 @@
 # PBOX-NOW fork changes: 2026-12-05, By PBOX-NOW.
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Based on OpenNOW-PS4. Build locally; this script NEVER uploads or publishes.
-#   PBOX_VERSION=02.00 bash ps4/build.sh [clean]
+#   PBOX_VERSION=02.01 bash ps4/build.sh [clean]
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$(cd "$HERE/.." && pwd)"
@@ -12,8 +12,8 @@ if [ ! -f "$KIT/toolchain/env.sh" ]; then
     exit 2
 fi
 source "$KIT/toolchain/env.sh"
-VERSION="${PBOX_VERSION:-02.00}"
-[[ "$VERSION" =~ ^[0-9]{2}\.[0-9]{2}$ ]] || { echo 'PBOX_VERSION must be XX.YY, e.g. 02.00' >&2; exit 2; }
+VERSION="${PBOX_VERSION:-02.01}"
+[[ "$VERSION" =~ ^[0-9]{2}\.[0-9]{2}$ ]] || { echo 'PBOX_VERSION must be XX.YY, e.g. 02.01' >&2; exit 2; }
 OB="${OB:-${PBOX_BUILD_ROOT:-$HOME/pbox-build}}"
 export OB
 B="${PBOX_APP_BUILD:-$OB/build/app}"

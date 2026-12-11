@@ -60,6 +60,12 @@ Screen current() {
 int take(Request& request) {return takeCommand(request);}
 bool noFetch(void*,const char*,unsigned char*,std::size_t,std::size_t& size,const std::atomic_bool&) noexcept {size=0;return false;}
 int take() {Request request;return takeCommand(request);}
+
+Request withSettings(int index,int source,int direction,const opennow::StreamSettings& settings) {
+    Request request;request.index=index;request.source=source;request.direction=direction;
+    request.hasSettings=true;request.settings=settings;return request;
+}
+
 void textChecks(ps5::demo::Canvas& canvas) {
     using opennow::ui::Face;
     assert(opennow::ui::loadFonts());
@@ -158,22 +164,29 @@ void storeChecks() {
     store.setLanguage(path,opennow::settingsFile::Language::arabic);
     assert(store.saved.language==opennow::settingsFile::Language::arabic);
     assert(opennow::settingsFile::load(path,file)==opennow::settingsFile::Status::loaded&&file.language==opennow::settingsFile::Language::arabic);
+    store.updateNotifications(path,false);
+    assert(!store.saved.updateNotifications);
+    assert(opennow::settingsFile::load(path,file)==opennow::settingsFile::Status::loaded&&!file.updateNotifications);
     const char* retry="build/host-tests/missing-ui-store-directory/settings.bin";
     std::filesystem::remove_all(std::filesystem::path(retry).parent_path());
     store.setLanguage(retry,opennow::settingsFile::Language::english);
     assert(store.info.saveError&&store.saved.language==opennow::settingsFile::Language::arabic);
+    store.updateNotifications(retry,true);
+    assert(store.info.saveError&&!store.saved.updateNotifications);
     store.artwork(retry,false);
     assert(store.info.cacheSaveError&&store.artworkPending&&store.artworkSaved);
     std::filesystem::create_directories(std::filesystem::path(retry).parent_path());
     for(unsigned i=0;i<64;++i)store.artwork(retry,false);
     assert(!store.info.cacheSaveError&&!store.artworkPending&&!store.artworkSaved);
-    assert(opennow::settingsFile::load(retry,file)==opennow::settingsFile::Status::loaded&&!file.artworkCache&&file.language==opennow::settingsFile::Language::arabic);
+    assert(opennow::settingsFile::load(retry,file)==opennow::settingsFile::Status::loaded&&!file.artworkCache&&file.language==opennow::settingsFile::Language::arabic&&!file.updateNotifications);
     std::filesystem::remove_all(std::filesystem::path(retry).parent_path());
     std::remove(path);
 }
 
 bool scenarios(ps5::demo::Canvas& canvas) noexcept {
     textChecks(canvas);
+    assert(newerVersion("v02.01","02.00"));
+    assert(!newerVersion("v1.00","02.00")&&!newerVersion("02.00","02.00"));
     opennow::Http http;
     activeHttp=&http;
     published.state=State::authenticated;published.sessionSaved=true;
@@ -379,12 +392,12 @@ bool scenarios(ps5::demo::Canvas& canvas) noexcept {
         press(PS5_PAD_BUTTON_DOWN);
         assert(launched.settings==opennow::settingsFor(StreamProfile::smooth)&&lastLaunch.settings==launched.settings);
         assert(command.load()==0&&detailChoice==1);
-        submit(5,{1,0,1,true,opennow::settingsFor(StreamProfile::smooth)});
-        submit(16,{-1,-1,1,true,opennow::settingsFor(StreamProfile::compatibility)});
+        submit(5,withSettings(1,0,1,opennow::settingsFor(StreamProfile::smooth)));
+        submit(16,withSettings(-1,-1,1,opennow::settingsFor(StreamProfile::compatibility)));
         Request next;
         assert(take(next)==16&&next.index==-1&&next.hasSettings&&next.settings==opennow::settingsFor(StreamProfile::compatibility));
         assert(take(next)==0&&next.index==-1&&!next.hasSettings&&next.source==-1);
-        submit(5,{4,1,1,true,opennow::settingsFor(StreamProfile::smooth)});
+        submit(5,withSettings(4,1,1,opennow::settingsFor(StreamProfile::smooth)));
         command.store(10);
         assert(take(next)==10);
         press(PS5_PAD_BUTTON_CIRCLE);
@@ -643,7 +656,13 @@ bool scenarios(ps5::demo::Canvas& canvas) noexcept {
     }
     for(unsigned i=0;i<4;++i)press(PS5_PAD_BUTTON_DOWN);
     assert(settingsPane==SettingsPane::account);
+    assert(opennow::ui::settingsRows(SettingsPane::account)==2);
     press(PS5_PAD_BUTTON_CROSS);assert(settingsContent&&settingsRow==0);
+    Request notifications;
+    press(PS5_PAD_BUTTON_CROSS);
+    assert(!updateNotificationsWanted&&take(notifications)==24&&!notifications.updateNotifications);
+    updateNotificationsWanted=true;
+    press(PS5_PAD_BUTTON_DOWN);assert(settingsRow==1);
     press(PS5_PAD_BUTTON_CROSS);assert(confirmSignOut&&command.load()==0);
     press(PS5_PAD_BUTTON_L1);press(PS5_PAD_BUTTON_TRIANGLE);press(PS5_PAD_BUTTON_OPTIONS);
     assert(confirmSignOut&&section==Section::settings&&command.load()==0);
@@ -974,11 +993,11 @@ bool scenarios(ps5::demo::Canvas& canvas) noexcept {
     testButtons=0;draw(canvas);assert(!regionPending);
     // Superseding a queued selection cancels its optimistic display.
     press(PS5_PAD_BUTTON_LEFT);assert(regionPending);
-    submit(16,{-1,-1,1,true,draft});
+    submit(16,withSettings(-1,-1,1,draft));
     testButtons=0;draw(canvas);assert(!regionPending&&take()==16);
     // A request already taken by the worker must still await its own result.
     press(PS5_PAD_BUTTON_LEFT);assert(take(lastRegion)==20&&regionPending);
-    submit(16,{-1,-1,1,true,draft});
+    submit(16,withSettings(-1,-1,1,draft));
     testButtons=0;draw(canvas);assert(regionPending&&take()==16);
     publishedNetwork.selectionRequest=lastRegion.regionRequest;
     std::snprintf(publishedNetwork.preferred,sizeof(publishedNetwork.preferred),"%s",lastRegion.region);
@@ -1027,6 +1046,31 @@ bool scenarios(ps5::demo::Canvas& canvas) noexcept {
     testButtons=0;draw(canvas);press(PS5_PAD_BUTTON_LEFT);
     assert(browsers[1].focus==0&&command.load()==0);
     section=Section::library;
+    {
+        pthread_mutex_lock(&viewMutex);
+        updateAvailable=true;
+        std::snprintf(updateVersion,sizeof(updateVersion),"v02.01");
+        std::snprintf(updateNotes,sizeof(updateNotes),"Faster browsing\\nPersistent update alerts");
+        std::snprintf(updateUrl,sizeof(updateUrl),"https://github.com/noan511ee-dot/PBOX-NOW/releases");
+        pthread_mutex_unlock(&viewMutex);
+        updateCheckDone=true;updateNoticeDismissed=false;updateNotificationsWanted=true;
+        testButtons=0;draw(canvas);
+        press(PS5_PAD_BUTTON_CROSS);
+        assert(updateNoticeDismissed&&command.load()==0);
+        updateNoticeDismissed=false;testButtons=0;draw(canvas);
+        Request request;
+        press(PS5_PAD_BUTTON_SQUARE);
+        assert(updateNoticeDismissed&&take(request)==24&&!request.updateNotifications);
+        updateAvailable=false;updateCheckDone=false;updateNoticeDismissed=false;updateNotificationsWanted=true;
+        updateVersion[0]=updateNotes[0]=updateUrl[0]=0;
+        section=Section::settings;settingsPane=SettingsPane::account;settingsContent=true;settingsRow=0;
+        testButtons=0;draw(canvas);
+        press(PS5_PAD_BUTTON_CROSS);
+        assert(!updateNotificationsWanted&&take(request)==24&&!request.updateNotifications);
+        press(PS5_PAD_BUTTON_CIRCLE);
+        assert(!settingsContent&&command.load()==0);
+        updateNotificationsWanted=true;settingsPane=SettingsPane::stream;section=Section::library;
+    }
     activeHttp=nullptr;
     recentFallbackChecks();
     std::puts("Native draw controller scenarios passed");

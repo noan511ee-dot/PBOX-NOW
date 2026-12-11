@@ -16,7 +16,7 @@ enum class Section { library, recent, browse, settings, accounts };
 constexpr unsigned recentCapacity=24;
 enum class Screen {
     intro, signIn, catalogLoading, catalogEmpty, catalogError, grid, search, detail, settings,
-    launching, connecting, cleanupFailed, streamEnded, launchFailed, keyboard, profiles
+    launching, connecting, cleanupFailed, streamEnded, launchFailed, keyboard, profiles, updateNotice
 };
 enum class SettingsPane { stream, display, controller, cache, account, about, network, language };
 constexpr unsigned gridColumns(Section section) noexcept {return section==Section::library?6:section==Section::recent?7:10;}
@@ -128,6 +128,10 @@ struct Model {
     unsigned homeRow=0;
     unsigned homeCol[4]{};
     bool homeReturn=false;
+    bool updateNotifications=true,updateAvailable=false;
+    const char* updateVersion="";
+    const char* updateNotes="";
+    const char* updateUrl="";
 };
 void render(ps5::demo::Canvas& canvas, const Model& model) noexcept;
 struct Overlay { const StreamKeyboard& keyboard; bool launcher; unsigned speed; bool inputReady; const char* server=""; const char* note=nullptr; };

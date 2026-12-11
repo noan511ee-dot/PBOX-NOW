@@ -29,6 +29,8 @@
 #include "ui/tv_ui.hpp"
 #include "ui/artwork.hpp"
 #include "stream/native/gpu_presenter.hpp"
+#include "version.hpp"
+#include "vendor/cJSON.h"
 #ifndef OPENNOW_HOST_PREVIEW
 #include "stream/stream.hpp"
 #endif
@@ -63,6 +65,7 @@ int sceSystemServiceParamGetInt(int id,int* value);
 int sceKernelUsleep(unsigned);
 unsigned long long sceKernelGetProcessTime();
 int sceSystemServiceLoadExec(const char*,const char**);
+#ifdef OPENNOW_PS4
 int scePthreadJoin(void*,void**);
 int scePadClose(int);
 int scePthreadCreate(void**,const void*,void* (*)(void*),void*,const char*);
@@ -71,6 +74,7 @@ void* scePthreadSelf();
 int scePthreadSetprio(void*,int);
 int scePthreadAttrSetstacksize(void**,std::size_t);
 int scePthreadAttrDestroy(void**);
+#endif
 }
 #ifdef OPENNOW_HOST_PREVIEW
 bool previewPad=false;
@@ -137,6 +141,17 @@ std::atomic_bool languageArabic{false};
 pthread_mutex_t viewMutex=PTHREAD_MUTEX_INITIALIZER;
 bool languageSaveRequested=false;
 opennow::settingsFile::Language languageRequest=opennow::settingsFile::Language::english;
+std::atomic_bool updateNotificationsWanted{true};
+std::atomic_bool updateCheckDone{false};
+bool updateAvailable=false,updateNoticeDismissed=false;
+char updateVersion[48]{},updateNotes[768]{},updateUrl[256]{};
+#ifdef OPENNOW_PS4
+void* updateThreadHandle=nullptr;
+#else
+pthread_t updateThreadHandle{};
+bool updateThreadJoinable=false;
+#endif
+std::atomic_bool updateThreadStarted{false};
 inline void wakeWorker() noexcept;
 void setLanguage(bool arabic) noexcept {
     const bool previous=languageArabic.load();
@@ -206,7 +221,7 @@ bool padConnected=false;
 char pendingSearch[128]{};
 char shownSearch[128]{};
 // source: 0 Store, 1 Library, 2 Recent (launched from `game`, not by index: the list reorders on launch).
-struct Request { int index=-1; int source=-1; int direction=1; bool hasSettings=false; opennow::StreamSettings settings{}; char region[opennow::regionNameSize]{}; unsigned regionRequest=0; opennow::Game game{}; char profileId[33]{}; };
+struct Request { int index=-1; int source=-1; int direction=1; bool hasSettings=false,updateNotifications=true; opennow::StreamSettings settings{}; char region[opennow::regionNameSize]{}; unsigned regionRequest=0; opennow::Game game{}; char profileId[33]{}; };
 Request pendingRequest;
 char pendingRegion[opennow::regionNameSize]{};
 bool regionPending=false;
@@ -430,6 +445,102 @@ void submit(int code,Request payload) noexcept {
     if(code!=20&&command.load()==20)supersededRegion=pendingRequest.regionRequest;
     pendingRequest=payload;command.store(code);pthread_mutex_unlock(&viewMutex);
     wakeWorker();
+}
+bool versionParts(const char* source,unsigned (&parts)[4],unsigned& count) noexcept {
+    count=0;
+    if(!source)return false;
+    while(*source=='v'||*source=='V')++source;
+    while(*source&&count<4) {
+        if(*source<'0'||*source>'9')return false;
+        unsigned value=0;
+        do {const unsigned digit=static_cast<unsigned>(*source-'0');if(value>(999U-digit)/10U)return false;value=value*10U+digit;++source;} while(*source>='0'&&*source<='9');
+        parts[count++]=value;
+        if(!*source)break;
+        if(*source++!='.'||!*source)return false;
+    }
+    return count>0&&!*source;
+}
+bool newerVersion(const char* candidate,const char* current) noexcept {
+    unsigned a[4]{},b[4]{},ac=0,bc=0;
+    if(!versionParts(candidate,a,ac)||!versionParts(current,b,bc))return false;
+    for(unsigned i=0;i<4;++i)if(a[i]!=b[i])return a[i]>b[i];
+    return false;
+}
+void* updateChecker(void* context) noexcept {
+#ifdef OPENNOW_PS4
+    scePthreadSetprio(scePthreadSelf(),760);
+#endif
+    auto& http=*static_cast<opennow::Http*>(context);
+    constexpr char endpoint[]="https://api.github.com/repos/noan511ee-dot/PBOX-NOW/releases/latest";
+    const auto response=opennow::Http::request(&http,"GET",endpoint,nullptr,nullptr,nullptr);
+    bool available=false;char tag[sizeof(updateVersion)]{},notes[sizeof(updateNotes)]{};
+    if(!response.error&&response.status==200&&response.body) {
+        cJSON* root=cJSON_ParseWithLengthOpts(response.body,response.length+1,nullptr,true);
+        if(root) {
+            const auto* tagField=cJSON_GetObjectItemCaseSensitive(root,"tag_name");
+            const auto* bodyField=cJSON_GetObjectItemCaseSensitive(root,"body");
+            const auto* draftField=cJSON_GetObjectItemCaseSensitive(root,"draft");
+            const auto* prereleaseField=cJSON_GetObjectItemCaseSensitive(root,"prerelease");
+            if(cJSON_IsString(tagField)&&!cJSON_IsTrue(draftField)&&!cJSON_IsTrue(prereleaseField)&&
+               newerVersion(tagField->valuestring,OPENNOW_VERSION)) {
+                std::snprintf(tag,sizeof(tag),"%s",tagField->valuestring);
+                if(cJSON_IsString(bodyField)) {
+                    const char* from=bodyField->valuestring;std::size_t out=0;
+                    while(*from&&out+1<sizeof(notes)) {
+                        const unsigned char ch=static_cast<unsigned char>(*from++);
+                        if(ch=='\r'||ch==0x1b)continue;
+                        if(ch<32&&ch!='\n'&&ch!='\t')continue;
+                        notes[out++]=static_cast<char>(ch);
+                    }
+                    notes[out]=0;
+                }
+                available=true;
+            }
+            cJSON_Delete(root);
+        }
+    }
+    pthread_mutex_lock(&viewMutex);
+    updateAvailable=available;
+    if(available) {
+        std::snprintf(updateVersion,sizeof(updateVersion),"%s",tag);
+        std::snprintf(updateNotes,sizeof(updateNotes),"%s",*notes?notes:"See the release page for changes.");
+        std::snprintf(updateUrl,sizeof(updateUrl),"https://github.com/noan511ee-dot/PBOX-NOW/releases");
+    }
+    updateCheckDone.store(true);
+    pthread_mutex_unlock(&viewMutex);
+    updateThreadStarted.store(false);
+    return nullptr;
+}
+bool startUpdateChecker(opennow::Http* http) noexcept {
+    if(updateCheckDone||updateThreadStarted.exchange(true))return false;
+#ifdef OPENNOW_PS4
+    void* attributes=nullptr;
+    if(scePthreadAttrInit(&attributes)!=0){updateThreadStarted.store(false);return false;}
+    int result=scePthreadAttrSetstacksize(&attributes,256*1024);
+    if(result==0)result=scePthreadCreate(&updateThreadHandle,&attributes,updateChecker,http,"PBOXUpdate");
+    scePthreadAttrDestroy(&attributes);
+    if(result!=0){updateThreadHandle=nullptr;updateThreadStarted.store(false);return false;}
+#else
+    pthread_attr_t attributes;
+    if(pthread_attr_init(&attributes)!=0){updateThreadStarted.store(false);return false;}
+    int result=pthread_attr_setstacksize(&attributes,256*1024);
+    if(result==0)result=pthread_create(&updateThreadHandle,&attributes,updateChecker,http);
+    pthread_attr_destroy(&attributes);
+    if(result!=0){updateThreadStarted.store(false);return false;}
+    updateThreadJoinable=true;
+#endif
+    return true;
+}
+void joinUpdateChecker() noexcept {
+#ifdef OPENNOW_PS4
+    if(updateThreadHandle){(void)scePthreadJoin(updateThreadHandle,nullptr);updateThreadHandle=nullptr;}
+#else
+    if(updateThreadJoinable){(void)pthread_join(updateThreadHandle,nullptr);updateThreadJoinable=false;}
+#endif
+}
+void setUpdateNotifications(bool enabled) noexcept {
+    updateNotificationsWanted.store(enabled);
+    Request request;request.updateNotifications=enabled;submit(24,request);
 }
 int takeCommand(Request& payload) noexcept {
     pthread_mutex_lock(&viewMutex);
@@ -736,6 +847,7 @@ void* worker(void*) {
     }
     auto& http=*activeHttp;
     static opennow::Http refreshHttp;
+    static opennow::Http updateHttp;
     // One process-lifetime worker owns these large bounded objects.
     static opennow::Login login(opennow::Http::request,&http,opennow::appStorage::accountPath());
     unsigned char random[16]; char id[37]{};
@@ -842,6 +954,8 @@ void* worker(void*) {
                 std::fill(std::begin(homeColumns),std::end(homeColumns),0U);
                 loadFavorites();
                 store.load(OPENNOW_SETTINGS_PATH,opennow::gpu::bestSettings(),true,opennow::gpu::settingsAvailable);
+                updateNotificationsWanted.store(store.saved.updateNotifications);
+                if(store.saved.updateNotifications)startUpdateChecker(&updateHttp);
                 cloud.selectRegion(store.saved.region);launchSettings=store.defaults;
                 pthread_mutex_lock(&viewMutex);
                 std::snprintf(activeProfileId,sizeof(activeProfileId),"%s",request.profileId);
@@ -860,7 +974,7 @@ void* worker(void*) {
                 profileActive=true;
             }
         }
-        if(action==10){ps5::demo::requestStop();return nullptr;}
+        if(action==10){joinUpdateChecker();ps5::demo::requestStop();return nullptr;}
         if(!profileActive){sceKernelUsleep(10000);continue;}
         if(action==10||action==11||action==18) {
             skipCatalogRecovery=action==18;
@@ -876,7 +990,7 @@ void* worker(void*) {
             const bool stopped=(action==11&&!hadSession)||cloud.stop(login.cloudToken(),id);
             if(hadSession&&stopped)signOutCleanupFailed=false;
             if((stopped||action==11)&&(hadSession||action==11)){opennow::sessionFile::remove(OPENNOW_SESSION_PATH);retainedProfile={};profileSaveFailed=false;}
-            if(action==10){ps5::demo::requestStop();return nullptr;}
+            if(action==10){joinUpdateChecker();ps5::demo::requestStop();return nullptr;}
             if(stopped||action==11) {
                 if(action==11&&hadSession&&!stopped)signOutCleanupFailed=true;
                 if(action!=18)login.cancel();
@@ -1006,6 +1120,11 @@ void* worker(void*) {
                 } else regionSaveError=EBUSY;
             }
             if(action==21&&idle)cloud.refreshRegions(login.cloudToken(),id);
+            if(action==24) {
+                store.updateNotifications(OPENNOW_SETTINGS_PATH,request.updateNotifications);
+                if(request.updateNotifications)startUpdateChecker(&updateHttp);
+                pthread_mutex_lock(&viewMutex);publishedSettings=store.info;pthread_mutex_unlock(&viewMutex);
+            }
             if(action==5&&chosen&&idle&&!cloud.recoveryRequired()&&request.index>=0) {
                 catalogFetch.active=false;
                 streamFailure[0]=0;rejected[0]=0;
@@ -1254,7 +1373,7 @@ void launchFocused(Section s,const opennow::CloudView& view,const opennow::Strea
     const unsigned focus=browserFor(s).focus;
     // Always launch by game identity: the visible lists are merged pages, while
     // Cloud's own library()/view() only hold the last fetched page.
-    Request next{static_cast<int>(focus),2,1,true,settings};
+    Request next;next.index=static_cast<int>(focus);next.source=2;next.direction=1;next.hasSettings=true;next.settings=settings;
     if(focus<view.count)next.game=view.games[focus];
     if(s==Section::recent&&!*next.game.id)return;
     lastLaunch=next;
@@ -1280,8 +1399,9 @@ void draftCommands(unsigned pressed) noexcept {
     }
 #else
     if(pressed&PS5_PAD_BUTTON_SQUARE){draft=publishedDefaults;adjusted=0;}
-    if((pressed&PS5_PAD_BUTTON_OPTIONS)&&opennow::ui::changedRows(draft,publishedDefaults)&&!opennow::ui::settingsProblem(draft,acceptSettings(draft)))
-        submit(16,{-1,-1,1,true,draft});
+    if((pressed&PS5_PAD_BUTTON_OPTIONS)&&opennow::ui::changedRows(draft,publishedDefaults)&&!opennow::ui::settingsProblem(draft,acceptSettings(draft))) {
+        Request request;request.hasSettings=true;request.settings=draft;submit(16,request);
+    }
 #endif
 }
 void editStream(unsigned pressed,const opennow::ui::StreamCaps& caps) noexcept {
@@ -1448,6 +1568,7 @@ bool draw(ps5::demo::Canvas& c) noexcept {
     std::uint64_t rumbleSession=0;
     opennow::StreamSettings defaults,launch;opennow::ui::SettingsInfo settings;opennow::ui::AudioInfo audio;
     static opennow::NetworkView network;
+    bool updateReady=false;char shownUpdateVersion[sizeof(updateVersion)]{},shownUpdateNotes[sizeof(updateNotes)]{},shownUpdateUrl[sizeof(updateUrl)]{};
     unsigned cancelledRegion=0;
     static opennow::ui::HomeTile tile;
     static char tileStep[96];
@@ -1464,6 +1585,10 @@ bool draw(ps5::demo::Canvas& c) noexcept {
 #endif
     streamFailed=publishedStreamFailure;defaults=publishedDefaults;launch=publishedLaunch;settings=publishedSettings;audio=publishedAudio;
     network=publishedNetwork;
+    updateReady=updateAvailable;
+    std::snprintf(shownUpdateVersion,sizeof(shownUpdateVersion),"%s",updateVersion);
+    std::snprintf(shownUpdateNotes,sizeof(shownUpdateNotes),"%s",updateNotes);
+    std::snprintf(shownUpdateUrl,sizeof(shownUpdateUrl),"%s",updateUrl);
     cancelledRegion=supersededRegion;
     rumbleNotice=publishedRumble;rumbleSession=publishedStreamGeneration;
 #ifdef OPENNOW_PS4
@@ -1664,6 +1789,10 @@ bool draw(ps5::demo::Canvas& c) noexcept {
     Screen screen=screenNow();
     if(introShowing)screen=Screen::intro;
     else if(profileChooser.load())screen=Screen::profiles;
+    static char dismissedUpdateVersion[sizeof(updateVersion)]{};
+    if(std::strcmp(dismissedUpdateVersion,shownUpdateVersion)!=0)updateNoticeDismissed=false;
+    if(!introShowing&&!profileChooser.load()&&!streaming&&v.state==State::authenticated&&updateReady&&
+       updateNotificationsWanted.load()&&!updateNoticeDismissed)screen=Screen::updateNotice;
     if(introShowing) {
         // A held controller button used to launch the app must not skip the opener.
         pressed=0;
@@ -1769,7 +1898,13 @@ bool draw(ps5::demo::Canvas& c) noexcept {
         }
         pressed=0;
     }
-    if(searchInput.open) {
+    if(screen==Screen::updateNotice) {
+        if(pressed&(PS5_PAD_BUTTON_CROSS|PS5_PAD_BUTTON_CIRCLE|PS5_PAD_BUTTON_SQUARE)) {
+            if(pressed&PS5_PAD_BUTTON_SQUARE)setUpdateNotifications(false);
+            std::snprintf(dismissedUpdateVersion,sizeof(dismissedUpdateVersion),"%s",shownUpdateVersion);
+            updateNoticeDismissed=true;pressed=0;
+        }
+    } else if(searchInput.open) {
         if(pressed&PS5_PAD_BUTTON_LEFT)searchInput.move(-1,0);
         if(pressed&PS5_PAD_BUTTON_RIGHT)searchInput.move(1,0);
         if(pressed&PS5_PAD_BUTTON_UP)searchInput.move(0,-1);
@@ -1928,9 +2063,15 @@ bool draw(ps5::demo::Canvas& c) noexcept {
                         if(pressed&PS5_PAD_BUTTON_CROSS)setGpuDraw(!gpuDrawWanted);
                         if(pressed&PS5_PAD_BUTTON_LEFT){if(gpuDrawWanted)setGpuDraw(false);else settingsContent=false;}
 #endif
+                    } else if(settingsPane==SettingsPane::account) {
+                        if(settingsRow==0&&(pressed&(PS5_PAD_BUTTON_LEFT|PS5_PAD_BUTTON_RIGHT|PS5_PAD_BUTTON_CROSS))) {
+                            const bool wanted=(pressed&PS5_PAD_BUTTON_LEFT)?false:(pressed&PS5_PAD_BUTTON_RIGHT)?true:!updateNotificationsWanted.load();
+                            setUpdateNotifications(wanted);
+                        }
+                        if(settingsRow==1&&(pressed&PS5_PAD_BUTTON_CROSS))confirmSignOut=true;
+                        if(settingsRow==1&&(pressed&PS5_PAD_BUTTON_LEFT))settingsContent=false;
                     } else {
                         if(pressed&PS5_PAD_BUTTON_LEFT)settingsContent=false;
-                        if((pressed&PS5_PAD_BUTTON_CROSS)&&settingsPane==SettingsPane::account&&settingsRow==0)confirmSignOut=true;
                     }
                 }
             } else if(section==Section::recent) {
@@ -2095,6 +2236,8 @@ bool draw(ps5::demo::Canvas& c) noexcept {
     static opennow::NetworkView previousNetwork;
     static opennow::art::DiskStats previousDisk;
     static bool first=true,previousReady=false,previousKeyboard=false;
+    static bool previousUpdateReady=false,previousUpdateNotifications=true;
+    static char previousUpdateVersion[sizeof(updateVersion)]{},previousUpdateNotes[sizeof(updateNotes)]{};
     static opennow::ui::Motion uiMotion;
     const unsigned artGeneration=artCache?artCache->generation():0;
     const auto disk=artCache?artCache->diskStats():opennow::art::DiskStats{};
@@ -2113,11 +2256,16 @@ bool draw(ps5::demo::Canvas& c) noexcept {
        previousCloud.matches(cv)&&previousLibrary.matches(lv)&&previousRecent.matches(rv)&&previousFavorites.matches(fv)&&
        previousDefaults==defaults&&previousLaunch==launch&&std::memcmp(&previousSettings,&settings,sizeof(settings))==0&&previousAudio==audio&&
        previousReady==inputReady&&previousKeyboard==keyboard.open&&diskSame&&previousTile==tile.revision&&
-       std::memcmp(&previousNetwork,&network,sizeof(network))==0)
+       std::memcmp(&previousNetwork,&network,sizeof(network))==0&&previousUpdateReady==updateReady&&
+       previousUpdateNotifications==updateNotificationsWanted.load()&&
+       !std::strcmp(previousUpdateVersion,shownUpdateVersion)&&!std::strcmp(previousUpdateNotes,shownUpdateNotes))
         return false;
     first=false;previous=v;previousCloud.capture(cv);previousLibrary.capture(lv);previousRecent.capture(rv);previousFavorites.capture(fv);previousDefaults=defaults;previousLaunch=launch;previousDisk=disk;
     previousSettings=settings;previousAudio=audio;previousArt=artGeneration;previousTile=tile.revision;previousReady=inputReady;previousKeyboard=keyboard.open;
     previousNetwork=network;
+    previousUpdateReady=updateReady;previousUpdateNotifications=updateNotificationsWanted.load();
+    std::snprintf(previousUpdateVersion,sizeof(previousUpdateVersion),"%s",shownUpdateVersion);
+    std::snprintf(previousUpdateNotes,sizeof(previousUpdateNotes),"%s",shownUpdateNotes);
 #ifndef OPENNOW_HOST_PREVIEW
     const char* output=opennow::gpu::outputLabel();
 #else
@@ -2145,6 +2293,11 @@ bool draw(ps5::demo::Canvas& c) noexcept {
     model.homeRow=homeRow;
     for(unsigned i=0;i<4;++i)model.homeCol[i]=homeColumns[i];
     model.homeReturn=homeReturn;
+    model.updateNotifications=updateNotificationsWanted.load();
+    model.updateAvailable=updateReady;
+    model.updateVersion=shownUpdateVersion;
+    model.updateNotes=shownUpdateNotes;
+    model.updateUrl=shownUpdateUrl;
     opennow::ui::render(c,model);
     return true;
 }

@@ -3,10 +3,10 @@
 #pragma once
 #define PBOX_APP_NAME "PBOX-NOW"
 #define PBOX_APP_CREDIT "By PBOX-NOW"
-#define PBOX_CHANGE_DATE "2026-12-05"
+#define PBOX_CHANGE_DATE "2026-12-11"
 #if defined(OPENNOW_PS4) && defined(OPENNOW_PS4_VERSION)
-// The package version (ps4/CMakeLists.txt, from ps4/build.sh's OPENNOW_VERSION), e.g. "02.00".
+// The package version (ps4/CMakeLists.txt, from ps4/build.sh's OPENNOW_VERSION), e.g. "02.01".
 #define OPENNOW_VERSION OPENNOW_PS4_VERSION
 #else
-#define OPENNOW_VERSION "02.00"
+#define OPENNOW_VERSION "02.01"
 #endif

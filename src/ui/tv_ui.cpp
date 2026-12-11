@@ -363,6 +363,13 @@ const char* tr(const Model& m, const char* en) {
     struct Pair { const char* e; const char* a; };
     static constexpr Pair pairs[]={{"HOME","الرئيسية"},{"LIBRARY","مكتبتي"},{"RECENT","الأخيرة"},{"GAMES","الألعاب"},{"SETTINGS","الإعدادات"},{"ACCOUNTS","الحسابات"},
         {"Streaming","البث"},{"Display & audio","الشاشة والصوت"},{"Input & controllers","الإدخال ووحدات التحكم"},{"Cover art & cache","الأغلفة والتخزين"},{"Account","الحساب"},{"Network","الشبكة"},{"Language","اللغة"},
+        {"Supported by GeForce NOW","منصات يدعمها GeForce NOW"},{"Store linking is managed by NVIDIA","إدارة ربط المتاجر تتم لدى NVIDIA"},
+        {"Use the QR code to open NVIDIA Connections and link or unlink accounts. PBOX-NOW cannot authorize store accounts directly.","امسح الرمز لفتح صفحة اتصالات NVIDIA وربط الحسابات أو إلغاء ربطها. لا يستطيع PBOX-NOW تفويض حسابات المتاجر مباشرةً."},
+        {"Update notifications","إشعارات التحديث"},{"Show a notice when a newer version is available.","عرض تنبيه عند توفر إصدار أحدث."},
+        {"Enabled","مفعّل"},{"Disabled","متوقف"},{"An update notice appears after sign-in.","يظهر تنبيه التحديث بعد تسجيل الدخول."},{"Disable notifications","إيقاف التنبيهات"},
+        {"Update available","يتوفر تحديث"},{"PBOX-NOW update","تحديث PBOX-NOW"},{"NVIDIA Connections","اتصالات NVIDIA"},
+        {"Version","الإصدار"},{"Release notes","مميزات الإصدار"},{"See the release page for changes.","راجع صفحة الإصدارات لمعرفة التغييرات."},{"Continue","متابعة"},
+        {"Scan to open the download page","امسح الرمز لفتح صفحة التنزيل"},{"Could not render QR code","تعذر إنشاء رمز QR"},
         {"ACCOUNTS","الحسابات"},
         {"English","English"},{"Arabic","العربية"},{"Close app","إغلاق التطبيق"},{"Select","اختيار"},{"Sections","الأقسام"},{"All","الكل"},{"See all","عرض الكل"},
         {"Profiles could not be read","تعذرت قراءة الحسابات"},{"Profile renamed","تم تغيير اسم الملف"},{"Could not rename profile","تعذر تغيير الاسم"},{"Could not add profile","تعذرت إضافة الحساب"},{"Incorrect PIN","الرقم السري غير صحيح"},{"PIN saved","تم حفظ الرقم السري"},{"Could not save PIN","تعذر حفظ الرقم السري"},{"PIN removed","تمت إزالة الرقم السري"},{"Could not remove PIN","تعذرت إزالة الرقم السري"},{"Rename keyboard unavailable","لوحة إعادة التسمية غير متاحة"},{"Rename is available on PS4 keyboard","إعادة التسمية متاحة بلوحة PS4"},{"Switch to another profile before deleting this one","بدّل إلى حساب آخر قبل حذف هذا الحساب"},{"Profile deleted","تم حذف الملف الشخصي"},{"Could not delete profile","تعذر حذف الملف الشخصي"},
@@ -1594,13 +1601,38 @@ void accountPane(Canvas& c, const Model& m) {
     label(c,Face::bold,17,tx,cy+6,signedLine,muted);
     label(c,Face::semibold,14,tx,cy+30,m.login.sessionSaved?"Login saved on this PS4 and restored when " PBOX_APP_NAME " starts.":"Signed in for now \xC2\xB7 the login couldn\xE2\x80\x99t be saved on this PS4.",m.login.sessionSaved?muted:yellow);
     y+=cardH+4;
-    const bool focused=m.settingsContent;
-    rowFrame(c,m,rowsX,y,rowsW,84,focused);
+    y+=12;
+    label(c,Face::bold,17,rowsX+22,y+8,tr(m,"Supported by GeForce NOW"),accent);
+    const char* stores[]={"Steam","Epic Games","Xbox","Ubisoft Connect","Battle.net","GOG","Gaijin","EA app"};
+    float sx=rowsX+22,sy=y+43;
+    for(unsigned i=0;i<std::size(stores);++i) {
+        const float width=storeChip(c,sx,sy,stores[i],27,4);
+        sx+=width+10;
+        if(i==3){sx=rowsX+22;sy+=45;}
+    }
+    const char* connectUrl="https://nvidia.custhelp.com/app/answers/detail/a_id/5399/~/how-do-i-manage-my-connected-accounts-on-geforce-now";
+    const float qrX=rowsX+rowsW-230,qrY=rowsTop+130;
+    panel(c,qrX,qrY,210,210,24);
+    labelCenter(c,Face::bold,14,qrX+105,qrY+21,tr(m,"NVIDIA Connections"),accent);
+    static unsigned char temp[qrcodegen_BUFFER_LEN_MAX],qr[qrcodegen_BUFFER_LEN_MAX];
+    if(qrcodegen_encodeText(connectUrl,temp,qr,qrcodegen_Ecc_MEDIUM,1,20,qrcodegen_Mask_AUTO,true)) {
+        const int size=qrcodegen_getSize(qr),module=std::max(1,160/size);
+        const int origin=static_cast<int>(qrX+105-module*size/2.0f),top=static_cast<int>(qrY+117-module*size/2.0f);
+        c.roundRect(qrX+25,qrY+38,160,160,8,face);
+        for(int qy=0;qy<size;++qy)for(int qx=0;qx<size;++qx)
+            if(qrcodegen_getModule(qr,qx,qy))c.rectangle(static_cast<unsigned>(origin+qx*module),static_cast<unsigned>(top+qy*module),module,module,black);
+    }
+    wrappedText(c,Face::semibold,16,rowsX+22,y+104,23,tr(m,"Use the QR code to open NVIDIA Connections and link or unlink accounts. PBOX-NOW cannot authorize store accounts directly."),rowsW-285,4,muted);
+    y=rowsTop+360;
+    rowFrame(c,m,rowsX,y,rowsW,84,m.settingsContent&&m.settingsRow==0);
+    rowText(c,rowsX,y,84,tr(m,"Update notifications"),tr(m,"Show a notice when a newer version is available."));
+    valuePill(c,rowsX+rowsW-22,y+42,tr(m,m.updateNotifications?"Enabled":"Disabled"),true);
+    y+=90;
+    rowFrame(c,m,rowsX,y,rowsW,84,m.settingsContent&&m.settingsRow==1);
     rowText(c,rowsX,y,84,"Sign out","Removes the saved login. Signing in again needs a new code.");
     valuePill(c,rowsX+rowsW-22,y+42,"Sign out of NVIDIA",true);
-    y+=88;
-    rowFrame(c,m,rowsX,y,rowsW,84,false);
-    rowText(c,rowsX,y,84,"Your password stays with NVIDIA",PBOX_APP_NAME " never asks for it. Sign-in happens on NVIDIA\xE2\x80\x99s site with a one-time code from this PS4.",muted,false,face,1200);
+    y+=98;
+    label(c,Face::semibold,15,rowsX+22,y,"An update notice appears after sign-in.",muted);
 }
 void languagePane(Canvas& c, const Model& m) {
     const float y=rowsTop; const float rx=rowsX+rowsW-22;
@@ -2077,6 +2109,35 @@ void signIn(Canvas& c, const Model& m) {
     const Hint left[]={v.canSignOut?Hint{Glyph::circle,"Sign out"}:closeAppHint};
     const Hint right[]={{Glyph::cross,failed?"Try again":"Sign in"}};
     chrome(c,m,"Welcome",false,left,1,right,waiting||requesting?0:1);
+}
+
+void updateNotice(Canvas& c,const Model& m) {
+    screenBase(c,shell);
+    eyebrow(c,120,170,tr(m,"PBOX-NOW update"),accent,15);
+    label(c,Face::black,52,120,244,tr(m,"Update available"),face);
+    char version[80];localizedSnprintf(version,sizeof(version),"%s %s",tr(m,"Version"),m.updateVersion&&*m.updateVersion?m.updateVersion:"?");
+    label(c,Face::mono,24,122,294,version,mint,0.04f);
+    panel(c,120,338,1085,500,36,true);
+    label(c,Face::bold,16,160,383,tr(m,"Release notes"),accent);
+    const char* notes=m.updateNotes&&*m.updateNotes?m.updateNotes:tr(m,"See the release page for changes.");
+    if(m.arabic&&std::strcmp(notes,"See the release page for changes.")==0)notes=tr(m,"See the release page for changes.");
+    wrappedText(c,Face::semibold,19,160,423,29,notes,1005,13,face);
+    panel(c,1250,338,550,500,36,true);
+    const float qrX=1350,qrY=400,qrBox=350;
+    c.roundRect(qrX,qrY,qrBox,qrBox,22,face);
+    static unsigned char temp[qrcodegen_BUFFER_LEN_MAX],qr[qrcodegen_BUFFER_LEN_MAX];
+    const char* url=m.updateUrl&&*m.updateUrl?m.updateUrl:"https://github.com/noan511ee-dot/PBOX-NOW/releases";
+    if(qrcodegen_encodeText(url,temp,qr,qrcodegen_Ecc_MEDIUM,1,20,qrcodegen_Mask_AUTO,true)) {
+        const int size=qrcodegen_getSize(qr),module=std::max(2,320/size);
+        const int origin=static_cast<int>(qrX+qrBox/2-module*size/2.0f),top=static_cast<int>(qrY+qrBox/2-module*size/2.0f);
+        for(int qy=0;qy<size;++qy)for(int qx=0;qx<size;++qx)
+            if(qrcodegen_getModule(qr,qx,qy))c.rectangle(static_cast<unsigned>(origin+qx*module),static_cast<unsigned>(top+qy*module),module,module,black);
+    } else labelCenter(c,Face::semibold,18,qrX+qrBox/2,qrY+qrBox/2,tr(m,"Could not render QR code"),coral);
+    labelCenter(c,Face::semibold,17,1525,784,tr(m,"Scan to open the download page"),muted);
+    actionButton(c,{Glyph::cross,"Continue",true},120,876,72,430,22,34);
+    const Hint hints[]={{Glyph::cross,tr(m,"Continue")},{Glyph::square,tr(m,"Disable notifications")}};
+    hintRow(c,hints,2,120,984,28);
+    chrome(c,m,tr(m,"Update available"),false,nullptr,0,nullptr,0,false);
 }
 
 void searchScreen(Canvas& c, const Model& m) {
@@ -2584,7 +2645,7 @@ unsigned settingsRows(SettingsPane pane) noexcept {
 #endif
     case SettingsPane::network: return 2;
     case SettingsPane::language: return 1;
-    case SettingsPane::account: return 1;
+    case SettingsPane::account: return 2;
 #ifdef OPENNOW_PS4
     case SettingsPane::display: return 1;   // Draw the screen with the GPU
 #else
@@ -2617,6 +2678,7 @@ void render(Canvas& c, const Model& m) noexcept {
     switch(m.screen) {
     case Screen::intro: introScreen(c,m);break;
     case Screen::profiles: profileScreen(c,m);break;
+    case Screen::updateNotice: updateNotice(c,m);break;
     case Screen::signIn: signIn(c,m);break;
     case Screen::catalogLoading: case Screen::catalogEmpty: case Screen::catalogError: case Screen::grid:
         if(m.section==Section::library)libraryScreen(c,m);

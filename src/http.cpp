@@ -47,9 +47,11 @@ Response Http::request(void* ptr,const char* method,const char* url,const char* 
     secureErase(self.buffer_,self.size_); self.size_=0;
     if (self.cancelled.load()) return {0,nullptr,0,"Request cancelled"};
     bool cloud=trustedCloudUrl(url);
+    const bool update=!std::strcmp(method,"GET")&&
+        !std::strcmp(url,"https://api.github.com/repos/noan511ee-dot/PBOX-NOW/releases/latest");
     if(!cloud)for(unsigned i=0;i<self.cloudOriginCount_;++i)
         if(sameCloudControlOrigin(url,self.cloudOrigins_[i])){cloud=true;break;}
-    if (!cloud && std::strncmp(url,"https://login.nvidia.com/",25) != 0)
+    if (!cloud && !update && std::strncmp(url,"https://login.nvidia.com/",25) != 0)
         return {0,nullptr,0,"Endpoint not permitted"};
     for(const char* value:{bearer,device})if(value) {
         for(const auto* p=reinterpret_cast<const unsigned char*>(value);*p;++p)
@@ -66,9 +68,14 @@ Response Http::request(void* ptr,const char* method,const char* url,const char* 
         auto* next = curl_slist_append(headers,h);
         if (next) headers=next; else headersOk=false;
     };
-    append("Origin: https://play.geforcenow.com");
-    append("Referer: https://play.geforcenow.com/");
-    append("Accept: application/json, text/plain, */*");
+    if(update) {
+        append("Accept: application/vnd.github+json");
+        append("X-GitHub-Api-Version: 2022-11-28");
+    } else {
+        append("Origin: https://play.geforcenow.com");
+        append("Referer: https://play.geforcenow.com/");
+        append("Accept: application/json, text/plain, */*");
+    }
     const auto* path=std::strchr(url+8,'/');
     const bool cloudmatch=cloud&&path&&std::strncmp(path,"/v2/",4)==0;
     const bool nettest=cloudmatch&&std::strncmp(path,"/v2/nettestsession",18)==0;
