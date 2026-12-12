@@ -186,7 +186,9 @@ void storeChecks() {
 bool scenarios(ps5::demo::Canvas& canvas) noexcept {
     textChecks(canvas);
     assert(newerVersion("v02.01","02.00"));
-    assert(!newerVersion("v1.00","02.00")&&!newerVersion("02.00","02.00"));
+    assert(newerVersion("v02.55","02.02")&&newerVersion("2.55","02.02"));
+    assert(!newerVersion("v02.54","02.55")&&!newerVersion("02.55","02.55"));
+    assert(!newerVersion("v1.00","02.00"));
     opennow::Http http;
     activeHttp=&http;
     published.state=State::authenticated;published.sessionSaved=true;
@@ -1058,7 +1060,7 @@ bool scenarios(ps5::demo::Canvas& canvas) noexcept {
     {
         pthread_mutex_lock(&viewMutex);
         updateAvailable=true;
-        std::snprintf(updateVersion,sizeof(updateVersion),"v02.01");
+        std::snprintf(updateVersion,sizeof(updateVersion),"v02.56");
         std::snprintf(updateNotes,sizeof(updateNotes),"Faster browsing\\nPersistent update alerts");
         std::snprintf(updateUrl,sizeof(updateUrl),"https://github.com/noan511ee-dot/PBOX-NOW/releases");
         pthread_mutex_unlock(&viewMutex);

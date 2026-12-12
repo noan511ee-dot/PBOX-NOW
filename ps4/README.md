@@ -1,6 +1,6 @@
 # PBOX-NOW PS4 build
 
-**By PBOX-NOW. Modified 2026-12-05. Based on OpenNOW-PS4 (GPL-3.0-or-later).**
+**By PBOX-NOW. Modified 2026-12-12. Based on OpenNOW-PS4 (GPL-3.0-or-later).**
 
 The PS4 package is built from the upstream PS4 implementation using [ps4-kit](https://github.com/iHaiDeeZ/ps4-kit), not the root PS5 Makefile. Original PS4 port: iHaiDeeZ; original PS5 port: Portablelle with zortos293. See [../UPSTREAM.md](../UPSTREAM.md) for complete attribution.
 
@@ -16,7 +16,7 @@ Some kit bootstrap scripts seed files from an existing local collection of ports
 # Default kit path: ~/ps4-kit. Default build/dependency prefix: ~/pbox-build.
 bash ps4/check-build-env.sh
 bash ps4/build-deps.sh
-PBOX_VERSION=01.00 bash ps4/build.sh
+PBOX_VERSION=02.55 bash ps4/build.sh
 ```
 
 A successful build produces **`out/PBOX-NOW.pkg`**, with **Title ID `PBOX00001`**, and `out/PBOX-NOW.pkg.sha256`. Build logs and matching symbol files are retained under `~/pbox-build`. Set `OB=/another/path` consistently for dependency and application builds if desired. Versions must use `XX.YY`.
