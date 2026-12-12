@@ -14,7 +14,7 @@ export LDFLAGS="--sysroot=$PS4_SYSROOT"
 mkdir -p "$BUILD/src" "$SYSROOT/include" "$SYSROOT/lib"
 fetch(){ local url="$1" dir="$2"; if [ ! -d "$BUILD/src/$dir" ]; then curl -fL --retry 5 "$url" -o "$BUILD/$dir.tar"; mkdir -p "$BUILD/src/$dir"; tar -xf "$BUILD/$dir.tar" --strip-components=1 -C "$BUILD/src/$dir"; fi; }
 # PacBrew is preferred by the workflow; this script only fills absent ABI-compatible files.
-fetch https://zlib.net/fossils/zlib-1.3.1.tar.gz zlib
+fetch https://github.com/madler/zlib/archive/refs/tags/v1.3.1.tar.gz zlib
 if [ ! -s "$SYSROOT/lib/libz.a" ]; then cmake -S "$BUILD/src/zlib" -B "$BUILD/zlib" -G Ninja -DCMAKE_TOOLCHAIN_FILE="$KIT/toolchain/ps4-kit-toolchain.cmake" -DCMAKE_INSTALL_PREFIX="$SYSROOT" -DZLIB_BUILD_TESTING=OFF -DBUILD_SHARED_LIBS=OFF; cmake --build "$BUILD/zlib" -j"$JOBS"; cmake --install "$BUILD/zlib"; cp -f "$SYSROOT/lib/libzlib.a" "$SYSROOT/lib/libz.a"; fi
 fetch https://github.com/openssl/openssl/releases/download/openssl-3.2.4/openssl-3.2.4.tar.gz openssl
 if [ ! -s "$SYSROOT/lib/libcrypto.a" ] || [ ! -s "$SYSROOT/lib/libssl.a" ]; then cd "$BUILD/src/openssl"; make clean >/dev/null 2>&1 || true; ./Configure linux-generic64 no-shared no-tests no-apps no-afalgeng no-capieng no-padlockeng no-dso no-zlib no-asm --prefix="$SYSROOT" --openssldir="$SYSROOT"; make -j"$JOBS" build_sw; make install_sw; fi
