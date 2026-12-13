@@ -201,7 +201,17 @@ inline void workerSleep(unsigned us) noexcept {
     while(!workerWakePending&&!waited)waited=pthread_cond_timedwait(&workerWake,&workerWakeMutex,&until);
     workerWakePending=false;
     pthread_mutex_unlock(&workerWakeMutex);
-    if(waited&&waited!=ETIMEDOUT)sceKernelUsleep(us);   // broken timed wait: keep the old fixed sleep
+    if(waited&&waited!=ETIMEDOUT) {
+        // The timed wait returned early with neither a signal nor a timeout. Sleeping the
+        // full interval again here used to double the worker's wake-up latency on every
+        // such call; sleep only whatever is left of the original interval instead.
+        timespec now{};
+        if(!clock_gettime(CLOCK_REALTIME,&now)) {
+            const long long remainingNs=(static_cast<long long>(until.tv_sec)-now.tv_sec)*1000000000LL+
+                                         (static_cast<long long>(until.tv_nsec)-now.tv_nsec);
+            if(remainingNs>0)sceKernelUsleep(static_cast<unsigned>(std::min<long long>(remainingNs/1000,us)));
+        } else sceKernelUsleep(us);
+    }
 }
 std::atomic_int command{0};
 opennow::Http* activeHttp=nullptr; // Set before UI loop; lifetime is the process.
@@ -246,6 +256,8 @@ opennow::StreamSettings draft{};
 profiles::Store* profileStore=nullptr;
 opennow::ui::ProfileCard profileCards[16]{};
 unsigned profileCount=0,profileSelected=0,profileMode=0,profileOption=0,profileKey=0;
+bool welcomePending=false; // shows the Telegram support splash right after a profile is picked
+char welcomeProfileId[33]{}; // which profile it was armed for, so dismissing marks the right one seen
 #ifdef OPENNOW_HOST_PREVIEW
 std::atomic_bool profileChooser{false};
 std::atomic_bool startupIntro{false};
@@ -567,6 +579,11 @@ void queueProfileSelection(unsigned index) noexcept {
     profileMode=0;profilePin[0]=0;profileMessage[0]=0;
     detailOpen=false;homeReturn=false;homeRow=0;
     section=Section::recent;
+    // Only the very first time this particular profile is ever selected, not every login.
+    if(profileStore&&!profileStore->hasSeenWelcome(request.profileId)) {
+        welcomePending=true;
+        std::snprintf(welcomeProfileId,sizeof(welcomeProfileId),"%s",request.profileId);
+    }
 }
 bool acceptSettings(const opennow::StreamSettings& settings) noexcept {
     return opennow::validateSettings(settings)==opennow::SettingsError::none&&opennow::gpu::settingsAvailable(settings);
@@ -1505,6 +1522,14 @@ bool draw(ps5::demo::Canvas& c) noexcept {
 #ifdef OPENNOW_PS4
     unsigned heldUnion=0;bool shortcutEdge=false;
     const unsigned shortcut=endShortcut;
+    // Options-combo edges (keyboard, launcher, back-hold): both buttons must appear together
+    // within the SAME buffered sample, not "Triangle's edge somewhere in the batch, Options
+    // still held in only the batch's last sample" - that version missed a normal quick tap
+    // whenever Options was released a sample or two before the batch's final entry.
+    bool keyboardComboEdge=false,launcherComboEdge=false,backComboEdge=false;
+    constexpr unsigned keyboardButtons=PS5_PAD_BUTTON_OPTIONS|PS5_PAD_BUTTON_TRIANGLE;
+    constexpr unsigned launcherButtons=PS5_PAD_BUTTON_OPTIONS|PS5_PAD_BUTTON_R3;
+    constexpr unsigned backComboButtons=PS5_PAD_BUTTON_OPTIONS|PS5_PAD_BUTTON_SQUARE;
 #endif
 #ifdef OPENNOW_PS4
     // scePadRead returns every state since the last call (up to 64), so a press shorter than a
@@ -1518,6 +1543,9 @@ bool draw(ps5::demo::Canvas& c) noexcept {
             endCombo|=(states[i].buttons&endButtons)==endButtons&&(lastButtons&endButtons)!=endButtons;
             heldUnion|=states[i].buttons;
             shortcutEdge|=shortcut&&(states[i].buttons&shortcut)==shortcut&&(lastButtons&shortcut)!=shortcut;
+            keyboardComboEdge|=(states[i].buttons&keyboardButtons)==keyboardButtons&&(lastButtons&keyboardButtons)!=keyboardButtons;
+            launcherComboEdge|=(states[i].buttons&launcherButtons)==launcherButtons&&(lastButtons&launcherButtons)!=launcherButtons;
+            backComboEdge|=(states[i].buttons&backComboButtons)==backComboButtons&&(lastButtons&backComboButtons)!=backComboButtons;
             pressed|=states[i].buttons & ~lastButtons; lastButtons=states[i].buttons;
         }
         data=states[read-1];
@@ -1526,6 +1554,9 @@ bool draw(ps5::demo::Canvas& c) noexcept {
         endCombo=(data.buttons&endButtons)==endButtons&&(lastButtons&endButtons)!=endButtons;
         heldUnion=data.buttons;
         shortcutEdge=shortcut&&(data.buttons&shortcut)==shortcut&&(lastButtons&shortcut)!=shortcut;
+        keyboardComboEdge=(data.buttons&keyboardButtons)==keyboardButtons&&(lastButtons&keyboardButtons)!=keyboardButtons;
+        launcherComboEdge=(data.buttons&launcherButtons)==launcherButtons&&(lastButtons&launcherButtons)!=launcherButtons;
+        backComboEdge=(data.buttons&backComboButtons)==backComboButtons&&(lastButtons&backComboButtons)!=backComboButtons;
         pressed=data.buttons & ~lastButtons; lastButtons=data.buttons;
     } else {lastButtons=0;data=PS5_PadData{};}
     if(shortcutRecording) {
@@ -1538,7 +1569,7 @@ bool draw(ps5::demo::Canvas& c) noexcept {
                 else std::snprintf(shortcutNote,sizeof(shortcutNote),"Use at least two buttons. The shortcut was not changed.");
             }
         }
-        pressed=0;endCombo=false;shortcutEdge=false;
+        pressed=0;endCombo=false;shortcutEdge=false;keyboardComboEdge=launcherComboEdge=backComboEdge=false;
     }
     physicalCirclePressed=(pressed&PS5_PAD_BUTTON_CIRCLE)!=0;
     // Circle-confirm consoles: Cross and Circle trade places in the menus only. `pressed` drives the
@@ -1548,8 +1579,12 @@ bool draw(ps5::demo::Canvas& c) noexcept {
         if((pressed&pair)==PS5_PAD_BUTTON_CROSS||(pressed&pair)==PS5_PAD_BUTTON_CIRCLE)pressed^=pair;
     }
 #else
+    bool keyboardComboEdge=false,launcherComboEdge=false,backComboEdge=false;
     if (pad>=0 && scePadReadState(pad,&data)==0 && data.connected) {
         endCombo=(data.buttons&PS5_PAD_BUTTON_OPTIONS)&&(data.buttons&~lastButtons&PS5_PAD_BUTTON_TOUCH_PAD);
+        keyboardComboEdge=(data.buttons&PS5_PAD_BUTTON_OPTIONS)&&(data.buttons&~lastButtons&PS5_PAD_BUTTON_TRIANGLE);
+        launcherComboEdge=(data.buttons&PS5_PAD_BUTTON_OPTIONS)&&(data.buttons&~lastButtons&PS5_PAD_BUTTON_R3);
+        backComboEdge=(data.buttons&PS5_PAD_BUTTON_OPTIONS)&&(data.buttons&~lastButtons&PS5_PAD_BUTTON_SQUARE);
         pressed=data.buttons & ~lastButtons; lastButtons=data.buttons;
     } else {lastButtons=0;data=PS5_PadData{};}
     physicalCirclePressed=(pressed&PS5_PAD_BUTTON_CIRCLE)!=0;
@@ -1691,12 +1726,11 @@ bool draw(ps5::demo::Canvas& c) noexcept {
     padConnected=data.connected;
     if(padLost||!streaming){keyboard.hide();launcher.active=false;}
     suppressed&=data.buttons;
-    const bool options=data.buttons&PS5_PAD_BUTTON_OPTIONS;
-    if(streaming&&options&&(pressed&PS5_PAD_BUTTON_TRIANGLE)) {
+    if(streaming&&keyboardComboEdge) {
         if(keyboard.open)keyboard.hide();
         else keyboard.show();
         pressed&=~PS5_PAD_BUTTON_TRIANGLE;
-    } else if(streaming&&options&&(pressed&PS5_PAD_BUTTON_R3)) {
+    } else if(streaming&&launcherComboEdge) {
         launcher.active=!launcher.active;keyboard.hide();
         suppressed|=PS5_PAD_BUTTON_OPTIONS|PS5_PAD_BUTTON_R3;pressed&=~PS5_PAD_BUTTON_R3;
     } else if(keyboard.open) {
@@ -1713,7 +1747,7 @@ bool draw(ps5::demo::Canvas& c) noexcept {
 #endif
         if(pressed&PS5_PAD_BUTTON_CIRCLE)keyboard.hide();
         pressed&=PS5_PAD_BUTTON_TOUCH_PAD;
-    } else if(streaming&&options&&(pressed&PS5_PAD_BUTTON_SQUARE)) {
+    } else if(streaming&&backComboEdge) {
         backHeld=true;suppressed|=PS5_PAD_BUTTON_OPTIONS|PS5_PAD_BUTTON_SQUARE;pressed&=~PS5_PAD_BUTTON_SQUARE;
     } else if(launcher.active) {
         if(pressed&PS5_PAD_BUTTON_TRIANGLE)keyboard.show();
@@ -1789,9 +1823,10 @@ bool draw(ps5::demo::Canvas& c) noexcept {
     Screen screen=screenNow();
     if(introShowing)screen=Screen::intro;
     else if(profileChooser.load())screen=Screen::profiles;
+    else if(welcomePending&&!streaming)screen=Screen::welcome;
     static char dismissedUpdateVersion[sizeof(updateVersion)]{};
     if(std::strcmp(dismissedUpdateVersion,shownUpdateVersion)!=0)updateNoticeDismissed=false;
-    if(!introShowing&&!profileChooser.load()&&!streaming&&v.state==State::authenticated&&updateReady&&
+    if(!introShowing&&!profileChooser.load()&&!welcomePending&&!streaming&&v.state==State::authenticated&&updateReady&&
        updateNotificationsWanted.load()&&!updateNoticeDismissed)screen=Screen::updateNotice;
     if(introShowing) {
         // A held controller button used to launch the app must not skip the opener.
@@ -1898,7 +1933,12 @@ bool draw(ps5::demo::Canvas& c) noexcept {
         }
         pressed=0;
     }
-    if(screen==Screen::updateNotice) {
+    if(screen==Screen::welcome) {
+        if(pressed&(PS5_PAD_BUTTON_CROSS|PS5_PAD_BUTTON_CIRCLE)) {
+            if(profileStore)profileStore->markWelcomeSeen(welcomeProfileId);
+            welcomePending=false;pressed=0;
+        }
+    } else if(screen==Screen::updateNotice) {
         if(pressed&(PS5_PAD_BUTTON_CROSS|PS5_PAD_BUTTON_CIRCLE|PS5_PAD_BUTTON_SQUARE)) {
             if(pressed&PS5_PAD_BUTTON_SQUARE)setUpdateNotifications(false);
             std::snprintf(dismissedUpdateVersion,sizeof(dismissedUpdateVersion),"%s",shownUpdateVersion);

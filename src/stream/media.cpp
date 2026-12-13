@@ -532,7 +532,17 @@ void* Media::decode(void* context) {
   pthread_mutex_lock(&self.lock_);
   const int waited=self.running_?pthread_cond_timedwait(&self.wake_,&self.lock_,&until):0;
   pthread_mutex_unlock(&self.lock_);
-  if(waited&&waited!=ETIMEDOUT)sceKernelUsleep(1000);
+  // An unexpected return (neither a signal nor ETIMEDOUT) used to re-sleep the full 1 ms
+  // on top of whatever the failed wait already spent, doubling this slot-wait's worst case.
+  // Sleep only what is left of the original 1 ms instead.
+  if(waited&&waited!=ETIMEDOUT) {
+   timespec now{};
+   if(!clock_gettime(CLOCK_REALTIME,&now)) {
+    const long long remainingNs=(static_cast<long long>(until.tv_sec)-now.tv_sec)*1000000000LL+
+                                 (static_cast<long long>(until.tv_nsec)-now.tv_nsec);
+    if(remainingNs>0)sceKernelUsleep(static_cast<unsigned>(std::min<long long>(remainingNs/1000,1000)));
+   } else sceKernelUsleep(1000);
+  }
  };
  constexpr std::uint64_t slotTimeoutUs=500000;
 #endif
@@ -570,7 +580,20 @@ void* Media::decode(void* context) {
     until.tv_nsec+=5000000;
     if(until.tv_nsec>=1000000000){++until.tv_sec;until.tv_nsec-=1000000000;}
     const int waited=pthread_cond_timedwait(&self.wake_,&self.lock_,&until);
-    if(waited&&waited!=ETIMEDOUT){pthread_mutex_unlock(&self.lock_);sceKernelUsleep(5000);pthread_mutex_lock(&self.lock_);}
+    // An unexpected return used to cost another full 5 ms on top of the failed wait,
+    // doubling how late a dropped/garbled frame is noticed. Sleep only the remainder.
+    if(waited&&waited!=ETIMEDOUT){
+     timespec now{};
+     long long remainingUs=5000;
+     if(!clock_gettime(CLOCK_REALTIME,&now)){
+      const long long remainingNs=(static_cast<long long>(until.tv_sec)-now.tv_sec)*1000000000LL+
+                                   (static_cast<long long>(until.tv_nsec)-now.tv_nsec);
+      remainingUs=remainingNs>0?std::min<long long>(remainingNs/1000,5000):0;
+     }
+     pthread_mutex_unlock(&self.lock_);
+     if(remainingUs>0)sceKernelUsleep(static_cast<unsigned>(remainingUs));
+     pthread_mutex_lock(&self.lock_);
+    }
     continue;
    }
 #endif
@@ -583,7 +606,19 @@ void* Media::decode(void* context) {
     until.tv_nsec+=5000000;
     if(until.tv_nsec>=1000000000){++until.tv_sec;until.tv_nsec-=1000000000;}
     const int waited=pthread_cond_timedwait(&self.wake_,&self.lock_,&until);
-    if(waited&&waited!=ETIMEDOUT){pthread_mutex_unlock(&self.lock_);sceKernelUsleep(5000);pthread_mutex_lock(&self.lock_);}
+    // Same fix as the GPU path above: sleep only the remainder, not another full 5 ms.
+    if(waited&&waited!=ETIMEDOUT){
+     timespec now{};
+     long long remainingUs=5000;
+     if(!clock_gettime(CLOCK_REALTIME,&now)){
+      const long long remainingNs=(static_cast<long long>(until.tv_sec)-now.tv_sec)*1000000000LL+
+                                   (static_cast<long long>(until.tv_nsec)-now.tv_nsec);
+      remainingUs=remainingNs>0?std::min<long long>(remainingNs/1000,5000):0;
+     }
+     pthread_mutex_unlock(&self.lock_);
+     if(remainingUs>0)sceKernelUsleep(static_cast<unsigned>(remainingUs));
+     pthread_mutex_lock(&self.lock_);
+    }
     continue;
    }
 #endif

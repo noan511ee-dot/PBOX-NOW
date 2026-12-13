@@ -53,13 +53,43 @@ bool isLeftToRight(char32_t c) noexcept {
     return (c>='A'&&c<='Z')||(c>='a'&&c<='z')||(c>='0'&&c<='9')||
            (c>=0x00c0&&c<=0x02af)||(c>=0x0370&&c<=0x052f)||(c>=0x1e00&&c<=0x1eff);
 }
+// Whether a letter extends a connecting stroke forward into whatever follows it.
+// Arabic's classic six non-connectors (alef, dal, thal, reh, zain, waw) never do, and
+// neither do their hamza/madda relatives or the two other right-joining-only letters
+// this fork adds below (teh marbuta, alef maksura); bare hamza never connects at all.
+// Every other Arabic letter does.
+bool joinsForward(char32_t c) noexcept {
+    switch(c) {
+        case 0x0621:case 0x0622:case 0x0623:case 0x0624:case 0x0625:case 0x0627:
+        case 0x0629:case 0x062F:case 0x0630:case 0x0631:case 0x0632:case 0x0648:case 0x0649:
+            return false;
+        default:
+            return isArabic(c);
+    }
+}
 // Return an Arabic Presentation Forms-B glyph. stb_truetype has no OpenType shaping;
 // these contextual forms provide connected letters while keeping the renderer tiny.
 char32_t arabicForm(char32_t c,bool joinPrev,bool joinNext) noexcept {
-    static constexpr char32_t letters[]={0x0628,0x062A,0x062B,0x062C,0x062D,0x062E,0x0633,0x0634,0x0635,0x0636,0x0637,0x0638,0x0639,0x063A,0x0641,0x0642,0x0643,0x0644,0x0645,0x0646,0x0647,0x064A};
-    static constexpr char32_t forms[]={0xFE8F,0xFE95,0xFE99,0xFE9D,0xFEA1,0xFEA5,0xFEB1,0xFEB5,0xFEB9,0xFEBD,0xFEC1,0xFEC5,0xFEC9,0xFECD,0xFED1,0xFED5,0xFED9,0xFEDD,0xFEE1,0xFEE5,0xFEE9,0xFEEF};
+    // Dual-joining letters: isolated / final / initial / medial, in that codepoint order.
+    static constexpr char32_t letters[]={0x0628,0x062A,0x062B,0x062C,0x062D,0x062E,0x0633,0x0634,0x0635,0x0636,0x0637,0x0638,0x0639,0x063A,0x0641,0x0642,0x0643,0x0644,0x0645,0x0646,0x0647,0x064A,0x0626};
+    static constexpr char32_t forms[]={0xFE8F,0xFE95,0xFE99,0xFE9D,0xFEA1,0xFEA5,0xFEB1,0xFEB5,0xFEB9,0xFEBD,0xFEC1,0xFEC5,0xFEC9,0xFECD,0xFED1,0xFED5,0xFED9,0xFEDD,0xFEE1,0xFEE5,0xFEE9,0xFEF1,0xFE89};
     for(unsigned i=0;i<std::size(letters);++i)if(c==letters[i])return forms[i]+(joinPrev?(joinNext?3:1):(joinNext?2:0));
-    switch(c){case 0x0627:return joinPrev?0xFE8E:0xFE8D;case 0x062F:return joinPrev?0xFEAA:0xFEA9;case 0x0630:return joinPrev?0xFEAC:0xFEAB;case 0x0631:return joinPrev?0xFEAE:0xFEAD;case 0x0632:return joinPrev?0xFEB0:0xFEAF;case 0x0648:return joinPrev?0xFEEE:0xFEED;default:return c;}
+    // Right-joining-only letters: isolated / final, never initial or medial.
+    switch(c){
+        case 0x0622:return joinPrev?0xFE82:0xFE81; // alef with madda above (آ)
+        case 0x0623:return joinPrev?0xFE84:0xFE83; // alef with hamza above (أ)
+        case 0x0624:return joinPrev?0xFE86:0xFE85; // waw with hamza above (ؤ)
+        case 0x0625:return joinPrev?0xFE88:0xFE87; // alef with hamza below (إ)
+        case 0x0627:return joinPrev?0xFE8E:0xFE8D; // alef (ا)
+        case 0x0629:return joinPrev?0xFE94:0xFE93; // teh marbuta (ة)
+        case 0x062F:return joinPrev?0xFEAA:0xFEA9; // dal (د)
+        case 0x0630:return joinPrev?0xFEAC:0xFEAB; // thal (ذ)
+        case 0x0631:return joinPrev?0xFEAE:0xFEAD; // reh (ر)
+        case 0x0632:return joinPrev?0xFEB0:0xFEAF; // zain (ز)
+        case 0x0648:return joinPrev?0xFEEE:0xFEED; // waw (و)
+        case 0x0649:return joinPrev?0xFEF0:0xFEEF; // alef maksura (ى)
+        default:return c; // bare hamza (ء) and anything else: always isolated
+    }
 }
 std::string_view shaped(std::string_view text) noexcept {
     static thread_local char out[4096]; static thread_local std::array<char32_t,1024> cps; unsigned n=0; bool any=false;
@@ -95,8 +125,9 @@ std::string_view shaped(std::string_view text) noexcept {
     for(unsigned ri=runCount;ri>0;--ri) {
         const auto run=runs[ri-1];
         if(run.direction==1)for(unsigned i=run.end;i>run.begin;--i) {
-            const unsigned index=i-1;const bool joinPrev=index>0&&isArabic(cps[index-1]);
-            const bool joinNext=index+1<n&&isArabic(cps[index+1]);
+            const unsigned index=i-1;
+            const bool joinPrev=index>0&&isArabic(cps[index-1])&&joinsForward(cps[index-1]);
+            const bool joinNext=index+1<n&&isArabic(cps[index+1])&&joinsForward(cps[index]);
             append(arabicForm(cps[index],joinPrev,joinNext));
         }
         else for(unsigned i=run.begin;i<run.end;++i)append(cps[i]);

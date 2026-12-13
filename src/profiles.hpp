@@ -28,6 +28,11 @@ public:
     bool setPin(const std::string& id, const std::string& pin);
     bool rememberSelection(const std::string& id);
     bool lastSelection(std::string& id) const;
+    // Whether this profile has already dismissed the post-login welcome/support splash.
+    // Missing marker (including every profile created before this feature existed) means
+    // "not seen yet", so the splash still shows exactly once for those accounts too.
+    bool hasSeenWelcome(const std::string& id) const;
+    bool markWelcomeSeen(const std::string& id);
     static bool validId(const std::string& id);
     static bool validName(const std::string& name);
 private:

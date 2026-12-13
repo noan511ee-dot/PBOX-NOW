@@ -16,7 +16,7 @@ enum class Section { library, recent, browse, settings, accounts };
 constexpr unsigned recentCapacity=24;
 enum class Screen {
     intro, signIn, catalogLoading, catalogEmpty, catalogError, grid, search, detail, settings,
-    launching, connecting, cleanupFailed, streamEnded, launchFailed, keyboard, profiles, updateNotice
+    launching, connecting, cleanupFailed, streamEnded, launchFailed, keyboard, profiles, updateNotice, welcome
 };
 enum class SettingsPane { stream, display, controller, cache, account, about, network, language, support };
 constexpr unsigned gridColumns(Section section) noexcept {return section==Section::library?6:section==Section::recent?7:10;}

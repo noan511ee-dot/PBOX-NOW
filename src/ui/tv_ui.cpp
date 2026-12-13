@@ -125,6 +125,8 @@ constexpr Color rgb(unsigned hex) {
 constexpr Color shell=rgb(0x080B0E), face=rgb(0xF4F7F2), faceText=rgb(0x071006), accent=rgb(0x8CE600);
 constexpr Color muted=rgb(0xD2D8CF), dim=rgb(0x7E8A7A), black=rgb(0x000000);
 constexpr Color mint=rgb(0x9DFF24), violet=rgb(0x76B900), yellow=rgb(0xFFD166), coral=rgb(0xFF8A80);
+// Second lobe of the PBOX-NOW cloud mark, sampled from the supplied logo artwork.
+constexpr Color cyan=rgb(0x22C7A8);
 constexpr Color sheetFill=rgb(0x0D120D);
 constexpr unsigned glassAlpha=184, strongAlpha=240, seamAlpha=36;
 constexpr float hintY=984;
@@ -380,7 +382,10 @@ const char* tr(const Model& m, const char* en) {
         {"Profiles could not be read","تعذرت قراءة الحسابات"},{"Profile renamed","تم تغيير اسم الملف"},{"Could not rename profile","تعذر تغيير الاسم"},{"Could not add profile","تعذرت إضافة الحساب"},{"Incorrect PIN","الرقم السري غير صحيح"},{"PIN saved","تم حفظ الرقم السري"},{"Could not save PIN","تعذر حفظ الرقم السري"},{"PIN removed","تمت إزالة الرقم السري"},{"Could not remove PIN","تعذرت إزالة الرقم السري"},{"Rename keyboard unavailable","لوحة إعادة التسمية غير متاحة"},{"Rename is available on PS4 keyboard","إعادة التسمية متاحة بلوحة PS4"},{"Switch to another profile before deleting this one","بدّل إلى حساب آخر قبل حذف هذا الحساب"},{"Profile deleted","تم حذف الملف الشخصي"},{"Could not delete profile","تعذر حذف الملف الشخصي"},
         {"Settings","الإعدادات"},{"Saved on this PS4","تم الحفظ على هذا الجهاز"},
         {"NVIDIA rejected your login token. Refresh it, then retry the game.","رفضت NVIDIA رمز تسجيل الدخول. حدّثه ثم أعد محاولة اللعبة."},
-        {"NVIDIA denied this game entitlement. Check the account subscription and linked game store. Retry after NVIDIA grants access.","رفضت NVIDIA استحقاق هذه اللعبة. تحقق من الاشتراك وربط متجر اللعبة، ثم أعد المحاولة بعد منح NVIDIA الصلاحية."}};
+        {"NVIDIA denied this game entitlement. Check the account subscription and linked game store. Retry after NVIDIA grants access.","رفضت NVIDIA استحقاق هذه اللعبة. تحقق من الاشتراك وربط متجر اللعبة، ثم أعد المحاولة بعد منح NVIDIA الصلاحية."},
+        {"Support PBOX-NOW","ادعم PBOX-NOW"},{"Thanks for using PBOX-NOW!","شكرًا لاستخدامك PBOX-NOW!"},
+        {"Support the project","ادعم المشروع"},
+        {"We're so excited you're here! Join our Telegram family for instant updates, real support, and an awesome community of players just like you!","نحن سعداء جدًا بوجودك معنا! انضم إلى عائلتنا على تيليجرام لتصلك أحدث التحديثات، وتحصل على دعم فوري، وتتعرف على مجتمع رائع من اللاعبين مثلك!"}};
     for(const auto& p:pairs)if(std::strcmp(en,p.e)==0)return p.a;
     return localized(en).data();
 }
@@ -2152,6 +2157,51 @@ void signIn(Canvas& c, const Model& m) {
     chrome(c,m,"Welcome",false,left,1,right,waiting||requesting?0:1);
 }
 
+void cinematicBackdrop(Canvas& c,const Model& m);
+
+// Shown once right after a profile is picked: a thank-you banner plus a
+// link/QR panel for the PBOX-NOW Telegram channel, dismissed with Cross.
+void welcomeScreen(Canvas& c,const Model& m) {
+    cinematicBackdrop(c,m);
+    eyebrow(c,960,168,tr(m,"Support PBOX-NOW"),accent,16);
+    labelCenter(c,Face::black,52,960,226,tr(m,"Thanks for using PBOX-NOW!"),face);
+
+    constexpr float px=310,py=318,pw=1300,ph=468;
+    panel(c,px,py,pw,ph,36,true);
+    constexpr float qrW=340,qrX=px+pw-qrW-40,qrY=py+40,qrH=ph-80;
+    constexpr float textX=px+44,textWidth=qrX-40-textX;
+    eyebrow(c,textX,py+58,tr(m,"Support the project"),accent,15,textWidth);
+    const unsigned enLines=wrappedText(c,Face::semibold,23,textX,py+96,34,
+        tr(m,"We're so excited you're here! Join our Telegram family for instant updates, real support, and an awesome community of players just like you!"),
+        textWidth,3,muted);
+    const float arabicTagY=py+96+static_cast<float>(enLines)*34+30;
+    eyebrow(c,textX,arabicTagY,"Arabic",dim,13,textWidth);
+    wrappedText(c,Face::semibold,23,textX,arabicTagY+26,34,
+        "نحن سعداء جدًا بوجودك معنا! انضم إلى عائلتنا على تيليجرام لتصلك أحدث التحديثات، وتحصل على دعم فوري، وتتعرف على مجتمع رائع من اللاعبين مثلك!",
+        textWidth,3,muted);
+    eyebrow(c,textX,py+ph-92,tr(m,"Telegram channel"),muted,14);
+    fitted(c,Face::mono,26,textX,py+ph-50,"https://t.me/pboxps4",textWidth,accent,0.03f);
+
+    panel(c,qrX,qrY,qrW,qrH,26);
+    labelCenter(c,Face::bold,17,qrX+qrW/2,qrY+28,tr(m,"Scan to open Telegram"),accent);
+    static unsigned char temp[qrcodegen_BUFFER_LEN_MAX],qr[qrcodegen_BUFFER_LEN_MAX];
+    static bool attempted=false,valid=false;
+    if(!attempted){valid=qrcodegen_encodeText("https://t.me/pboxps4",temp,qr,qrcodegen_Ecc_MEDIUM,1,20,qrcodegen_Mask_AUTO,true);attempted=true;}
+    constexpr float qrBox=246,qrBoxX=qrX+(qrW-qrBox)/2,qrBoxY=qrY+64;
+    if(valid) {
+        const int size=qrcodegen_getSize(qr),module=std::max(3,static_cast<int>(qrBox)/size);
+        const float origin=qrX+qrW/2-module*size/2.0f,top=qrBoxY+qrBox/2-module*size/2.0f;
+        c.roundRect(qrBoxX,qrBoxY,qrBox,qrBox,12,face);
+        for(int qy=0;qy<size;++qy)for(int qx=0;qx<size;++qx)
+            if(qrcodegen_getModule(qr,qx,qy))c.rectangle(static_cast<unsigned>(origin+qx*module),static_cast<unsigned>(top+qy*module),module,module,black);
+    } else wrappedText(c,Face::semibold,16,qrBoxX+18,qrBoxY+100,23,tr(m,"Could not generate the Telegram QR code."),qrBox-36,3,coral);
+    labelCenter(c,Face::mono,17,qrX+qrW/2,qrBoxY+qrBox+26,"t.me/pboxps4",face);
+
+    actionButton(c,{Glyph::cross,tr(m,"Continue"),true},790,py+ph+58,72,340,22,34);
+    const Hint hints[]={{Glyph::cross,tr(m,"Continue")}};
+    hintRow(c,hints,1,960-hintRowWidth(hints,1,18,20,12)/2,py+ph+154,18,20,12);
+    chrome(c,m,tr(m,"Thanks for using PBOX-NOW!"),false,nullptr,0,nullptr,0,false);
+}
 void updateNotice(Canvas& c,const Model& m) {
     screenBase(c,shell);
     eyebrow(c,120,170,tr(m,"PBOX-NOW update"),accent,15);
@@ -2555,15 +2605,55 @@ void introScreen(Canvas& c,const Model& m) {
     labelCenter(c,Face::mono,12,960,1010,m.arabic?"ستظهر الحسابات بعد اكتمال التحميل":"YOUR PROFILES ARE NEXT",dim,0.12f);
 }
 
+// A soft shaft of light from the top-left corner plus slow-drifting dust motes,
+// matching the mood of a console sign-in screen without borrowing its branding.
+void cinematicBackdrop(Canvas& c,const Model& m) {
+    c.rectangle(0,0,1920,1080,shell);
+    const float phase=m.motion?static_cast<float>(m.motion->seconds()):0.0f;
+    // Light shaft: four nested wedges from the corner, each narrower and brighter than
+    // the last, so the beam's edge fades smoothly instead of showing two hard steps.
+    const Color warm=rgb(0x4A3B2A);
+    const float spread[]={760.0f,620.0f,540.0f,460.0f};
+    const float reach[]={620.0f,580.0f,550.0f,520.0f};
+    const unsigned shaftAlpha[]={16,16,17,19};
+    for(unsigned i=0;i<4;++i) {
+        const float wedge[]={0,0,spread[i],0,spread[i]*0.16f,reach[i]};
+        c.polygon(wedge,3,i<2?warm:mix(warm,face,0.25f),shaftAlpha[i]);
+    }
+    // Fine sparkle dust: small, sharp, numerous, drifting up and slowly to the right.
+    for(unsigned i=0;i<70;++i) {
+        const float seed=static_cast<float>(i);
+        const float drift=phase*5.0f;
+        const float x=std::fmod(static_cast<float>((i*331U+97U)%1920U)+drift*1.4f,1920.0f);
+        const float baseY=static_cast<float>((i*181U+53U)%1080U);
+        const float y=std::fmod(baseY-drift*1.2f+2160.0f,1080.0f);
+        const bool nearLight=x<800&&y<700;
+        const float size=1.0f+static_cast<float>(i%4)*0.6f+(nearLight?0.6f:0);
+        const Color tone=nearLight?mix(yellow,face,0.3f):(i%3?cyan:mint);
+        const unsigned alpha=static_cast<unsigned>(35+(i%6)*16+(nearLight?25:0));
+        c.disc(x+std::sin(phase*0.3f+seed)*6.0f,y,size,tone,alpha);
+    }
+    // Hero bokeh: a dozen larger soft-glow orbs, each layered light-to-dark like a
+    // real lens blur, concentrated near the shaft and warmer there than elsewhere.
+    for(unsigned i=0;i<12;++i) {
+        const float seed=static_cast<float>(i)+41.0f;
+        const float drift=phase*4.2f;
+        const float x=std::fmod(static_cast<float>((i*467U+211U)%1920U)+drift*1.6f,1920.0f);
+        const float baseY=static_cast<float>((i*293U+67U)%1080U);
+        const float y=std::fmod(baseY-drift+2160.0f,1080.0f)+std::sin(phase*0.25f+seed)*10.0f;
+        const bool nearLight=x<900&&y<760;
+        const float radius=9.0f+static_cast<float>(i%5)*4.5f+(nearLight?5.0f:0);
+        const float pulse=0.5f+0.5f*std::sin(phase*0.8f+seed);
+        const Color tone=nearLight?mix(yellow,rgb(0xB88A4A),0.4f):mix(cyan,mint,0.5f);
+        const unsigned base=static_cast<unsigned>((nearLight?16:9)+pulse*6.0f);
+        c.disc(x,y,radius*2.0f,tone,base);
+        c.disc(x,y,radius*1.3f,tone,base*2);
+        c.disc(x,y,radius*0.6f,mix(tone,face,0.2f),base*3);
+    }
+}
 void profileScreen(Canvas& c,const Model& m) {
     if(m.motion)m.motion->keepAlive();
-    c.rectangle(0,0,1920,1080,shell);
-    for(unsigned i=0;i<36;++i) {
-        const float phase=m.motion?static_cast<float>(m.motion->seconds()):0.0f;
-        const float x=static_cast<float>((i*307U+113U)%1920U);
-        const float y=static_cast<float>((i*173U+61U)%1080U)+std::sin(phase*0.35f+i)*8.0f;
-        c.disc(x,y,1.5f+(i%3)*0.6f,i%4?mint:accent,75+(i%5)*30);
-    }
+    cinematicBackdrop(c,m);
     if(m.profileMode==0) {
         // PS5-style account chooser: welcome line, controller icon over the selected
         // avatar, one "+ Add User" tile, and a bottom action bar.
@@ -2582,13 +2672,6 @@ void profileScreen(Canvas& c,const Model& m) {
             char initial[2]{m.profileCards[i].name[0],0};
             if(initial[0]>='a'&&initial[0]<='z')initial[0]=static_cast<char>(initial[0]-32);
             labelCenter(c,Face::extrabold,42,cx,cy,initial,face);
-            if(selected) {
-                // DualShock silhouette above the selected account.
-                c.roundRect(cx-64,cy-170,128,48,22,face,235);
-                c.disc(cx-52,cy-126,24,face,235);c.disc(cx+52,cy-126,24,face,235);
-                c.roundRect(cx-22,cy-152,14,20,5,shell,255);c.roundRect(cx-29,cy-145,28,7,3.5f,shell,255);
-                c.disc(cx+27,cy-147,5,shell,255);c.disc(cx+40,cy-136,5,shell,255);
-            }
             labelCenter(c,Face::semibold,22,cx,cy+118,m.profileCards[i].name,selected?accent:muted);
             if(m.profileCards[i].hasPin)labelCenter(c,Face::mono,13,cx,cy+148,m.arabic?"محمي برقم سري":"PIN protected",dim);
             if(selected)keycap(c,cx,cy+190,"OPTIONS");
@@ -2721,6 +2804,7 @@ void render(Canvas& c, const Model& m) noexcept {
     case Screen::intro: introScreen(c,m);break;
     case Screen::profiles: profileScreen(c,m);break;
     case Screen::updateNotice: updateNotice(c,m);break;
+    case Screen::welcome: welcomeScreen(c,m);break;
     case Screen::signIn: signIn(c,m);break;
     case Screen::catalogLoading: case Screen::catalogEmpty: case Screen::catalogError: case Screen::grid:
         if(m.section==Section::library)libraryScreen(c,m);
