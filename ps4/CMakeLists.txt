@@ -33,7 +33,7 @@ set(OPENNOW_PS5_ONLY
     # Videodec2 + PS5 OpenGL presentation (OPENNOW_GPU builds only).
     src/stream/native/hardware_decoder.cpp)
 foreach (file ${OPENNOW_PS5_ONLY})
-    list(REMOVE_ITEM OPENNOW_SOURCES ${OPENNOW_ROOT}/${file})
+list(REMOVE_ITEM OPENNOW_SOURCES ${OPENNOW_ROOT}/${file})
 endforeach ()
 
 # libpeer (WebRTC: ICE, DTLS-SRTP, SCTP data channels), as tools/build-peer.sh compiles it.
@@ -47,7 +47,7 @@ target_compile_definitions(pbox_peer PRIVATE OPENNOW_PS5=1 OPENNOW_PS4=1 DISABLE
 target_include_directories(pbox_peer PRIVATE ${OPENNOW_DEPS}/include ${OPENNOW_ROOT}/vendor/libpeer/src
                            ${OPENNOW_ROOT}/src/vendor)
 
-set(PBOX_VERSION "02.55" CACHE STRING "PBOX-NOW package version")
+set(PBOX_VERSION "03.00" CACHE STRING "PBOX-NOW package version")
 add_executable(pbox_now ${OPENNOW_SOURCES})
 # OPENNOW_PS4_VERSION: the About page and the media log show the package's version (src/version.hpp).
 target_compile_definitions(pbox_now PRIVATE OPENNOW_PS5=1 OPENNOW_PS4=1 "OPENNOW_PS4_VERSION=\"${PBOX_VERSION}\"")

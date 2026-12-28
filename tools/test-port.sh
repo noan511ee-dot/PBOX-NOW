@@ -38,6 +38,7 @@ ${CC:-cc} -O1 -g -fsanitize=address,undefined -c src/vendor/qrcodegen.c -o build
 link_flags=(-Wl,--gc-sections)
 if [[ $(uname -s) == Darwin ]]; then link_flags=(-Wl,-dead_strip); fi
 ${CXX:-c++} -std=c++20 -O1 -g -fsanitize=address,undefined -ffunction-sections -fdata-sections -DOPENNOW_HOST_PREVIEW -Isrc "${link_flags[@]}" tests/main_ui_test.cpp tests/host_entropy.cpp src/random.cpp src/demo_renderer.cpp src/ui/font.cpp src/ui/tv_ui.cpp src/ui/artwork.cpp src/cloud.cpp src/gfn.cpp src/profiles.cpp build/host-tests/cJSON.o build/host-tests/qrcode.o -pthread build/host-tests/app-paths.o -lmbedcrypto -o build/host-tests/main-ui-test
+${CXX:-c++} -std=c++20 -O1 -g -fsanitize=address,undefined -ffunction-sections -fdata-sections -DOPENNOW_HOST_PREVIEW -Isrc "${link_flags[@]}" tests/login_ui_test.cpp tests/preview_stubs.cpp tests/host_entropy.cpp src/random.cpp src/demo_renderer.cpp src/ui/font.cpp src/ui/tv_ui.cpp src/ui/artwork.cpp src/cloud.cpp src/gfn.cpp src/profiles.cpp src/forwarder/launch_args.cpp build/host-tests/cJSON.o build/host-tests/qrcode.o -pthread build/host-tests/app-paths.o -lmbedcrypto -o build/host-tests/login-ui-test
 ${CXX:-c++} -std=c++20 -Wall -Wextra -Werror -fsanitize=address,undefined -Isrc tests/settings_file_test.cpp -o build/host-tests/settings-file-test
 build/host-tests/settings-file-test
 ${CXX:-c++} -std=c++20 -Wall -Wextra -Werror -O1 -g -fsanitize=address,undefined -Isrc tests/session_file_test.cpp -o build/host-tests/session-file-test
@@ -52,6 +53,7 @@ ${CXX:-c++} -std=c++20 -O1 -g -fsanitize=address,undefined -DOPENNOW_HOST_PREVIE
 ${CXX:-c++} -std=c++20 -Wall -Wextra -Werror -O1 -g -fsanitize=address,undefined -DOPENNOW_HOST_PREVIEW -Isrc tests/artwork_test.cpp tests/host_entropy.cpp src/random.cpp src/ui/artwork.cpp src/cloud.cpp src/gfn.cpp build/host-tests/artwork-renderer.o build/host-tests/cJSON.o -pthread -o build/host-tests/artwork-test
 build/host-tests/artwork-test
 build/host-tests/main-ui-test
+build/host-tests/login-ui-test
 build/host-tests/cloud-test
 
 ${CXX:-c++} -std=c++20 -Wall -Wextra -Werror -O1 -g -fsanitize=address,undefined -Isrc tests/stream_settings_test.cpp -o build/host-tests/stream-settings-test

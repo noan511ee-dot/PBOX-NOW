@@ -177,7 +177,7 @@ void focusFrame(Canvas& c, float x, float y, float w, float h, float radius, uns
 void rule(Canvas& c, float x, float y, float w) {c.roundRect(x,y,w,1,0,face,seamAlpha);}
 void dot(Canvas& c, float cx, float cy, Color color) {c.disc(cx,cy,4.5f,color);}
 
-enum Anim : std::uint32_t { focusAnim=1, zoomAnim, coverAnim, scrollAnim, ringAnim, pageAnim, sectionAnim, paneAnim,
+enum Anim : std::uint32_t { focusAnim=1, zoomAnim, coverAnim, scrollAnim, ringAnim, pageAnim, sectionAnim, paneAnim, loginAnim,
     sheetAnim, toggleAnim, segmentAnim, sliderAnim, barAnim, navAnim, backdropAnim, railAnim };
 float follow(const Model& m, std::uint32_t key, float target, float omega, float epsilon=0.05f) {
     return m.motion?m.motion->follow(key,target,omega,target,epsilon):target;
@@ -1343,10 +1343,14 @@ DraftStatus draftStatus(const Model& m) {
 }
 // Sidebar rows: 52 px apart (58 left the 7th pane, Network, under the summary card).
 constexpr float navTop=168, navStep=52;
+// The hidden About slot takes no row in the sidebar.
+constexpr unsigned paneRow(SettingsPane pane) noexcept {
+    return static_cast<unsigned>(pane)-(pane>SettingsPane::about?1U:0U);
+}
 void draftCard(Canvas& c, const Model& m) {
     const StreamSettings& d=m.draft;
     // Below the last pane row, down to the sidebar panel's inner edge (y 900).
-    const float x=119, y=navTop+(settingsPanes-1)*navStep+38, w=314, h=900-y, ix=x+22, iw=w-44;
+    const float x=119, y=navTop+(settingsPanes-2)*navStep+38, w=314, h=900-y, ix=x+22, iw=w-44;
     c.roundRect(x,y,w,h,26,face,10);
     c.roundRectStroke(x,y,w,h,26,1,face,seamAlpha);
     char text[96];
@@ -1756,14 +1760,14 @@ const char* paneName(SettingsPane pane) {
 bool settingsDialog(const Model& m) {return m.edit.open()||m.confirmClear||m.confirmFixed||m.confirmSignOut;}
 void settingsSidebar(Canvas& c, const Model& m) {
     panel(c,96,124,360,792,40);
-    const float activeY=follow(m,motionKey(paneAnim,1),navTop+static_cast<float>(m.pane)*navStep,36);
+    const float activeY=follow(m,motionKey(paneAnim,1),navTop+static_cast<float>(paneRow(m.pane))*navStep,36);
     c.roundRect(119,activeY-25,314,50,25,face);
     if(!m.settingsContent&&!settingsDialog(m))focusFrame(c,119,activeY-25,314,50,25);
     for(unsigned i=0;i<settingsPanes;++i) {
         const auto pane=static_cast<SettingsPane>(i);
         const char* name=paneName(pane);
         if(!*name)continue;
-        const float cy=navTop+i*navStep;
+        const float cy=navTop+static_cast<float>(paneRow(pane))*navStep;
         paneIcon(c,pane,135,cy);
         fitted(c,Face::black,19,181,cy,tr(m,name),236,mix(face,faceText,std::clamp(1-std::abs(activeY-cy)/54,0.0f,1.0f)));
     }
@@ -2558,55 +2562,8 @@ void renderStreamNote(Canvas& c, const char* text) noexcept {
 }
 
 namespace {
-void introScreen(Canvas& c,const Model& m) {
-    if(m.motion)m.motion->keepAlive();
-    const float t=m.motion?static_cast<float>(m.motion->seconds()):0.0f;
-    c.rectangle(0,0,1920,1080,shell);
-    // Animated green/cyan energy trails and a cloud-gamepad mark, based on the
-    // supplied 10-second startup clip. The screen stays up through the complete intro.
-    for(unsigned i=0;i<72;++i) {
-        const float baseX=static_cast<float>((i*307U+113U)%1920U);
-        const float baseY=static_cast<float>((i*173U+61U)%1080U);
-        const float drift=std::fmod(t*(12.0f+(i%7)*4.2f),2080.0f);
-        const float x=std::fmod(baseX+drift,2080.0f)-80.0f;
-        const float y=baseY+std::sin(t*0.8f+i*0.71f)*18.0f;
-        const float pulse=0.5f+0.5f*std::sin(t*1.8f+i*0.71f);
-        c.disc(x,y,1.2f+(i%3)*0.7f,i%3?mint:accent,static_cast<unsigned>(35+pulse*105));
-    }
-    const float pulse=0.5f+0.5f*std::sin(t*1.6f);
-    const float orbit=std::sin(t*1.3f)*22.0f;
-    c.disc(960,396,268,accent,8);
-    c.ring(960,396,207+orbit,3,mint,44+static_cast<unsigned>(70*pulse));
-    c.ring(960,396,235-orbit,2,accent,36+static_cast<unsigned>(65*pulse));
-    // Three cloud lobes merge into the wide controller body.
-    c.disc(828,361,96,rgb(0x18A82B),220);
-    c.disc(930,308,132,rgb(0x39D52C),232);
-    c.disc(1044,342,106,rgb(0x30D89A),225);
-    c.roundRect(754,335,412,168,78,rgb(0x26C841),238);
-    c.disc(778,438,63,rgb(0x26C841),238);c.disc(1140,438,63,rgb(0x25C97B),238);
-    c.roundRectStroke(754,335,412,168,78,5,mint,230);
-    c.roundRect(818,389,67,18,8,rgb(0x0B3928),245);
-    c.roundRect(842,365,19,67,8,rgb(0x0B3928),245);
-    c.disc(1058,379,17,rgb(0x0B3928),245);c.disc(1106,414,17,rgb(0x0B3928),245);
-    c.disc(1058,414,17,mint,230);c.disc(1106,379,17,accent,230);
-    // Fast luminous streaks echo the energy motion in the reference.
-    for(unsigned i=0;i<5;++i) {
-        const float y=285.0f+i*47.0f+std::sin(t*1.7f+i)*15.0f;
-        const float shift=std::fmod(t*90.0f+i*76.0f,240.0f);
-        c.line(260+shift,y,545+shift,y+std::sin(t+i)*32.0f,2.0f,mint,65+static_cast<unsigned>(pulse*80));
-        c.line(1370-shift,y+25.0f,1660-shift,y,2.0f,accent,48+static_cast<unsigned>(pulse*74));
-    }
-    labelCenter(c,Face::extrabold,54,960,575,"PBOX-NOW",face,0.08f);
-    labelCenter(c,Face::mono,19,960,625,m.arabic?"منصة الألعاب السحابية":"CLOUD GAMING",muted,0.20f);
-    const unsigned alpha=static_cast<unsigned>(140+110*(0.5f+0.5f*std::sin(t*2.4f)));
-    labelCenter(c,Face::semibold,20,960,820,m.arabic?"جارٍ تحميل PBOX-NOW":"Loading PBOX-NOW",face);
-    c.roundRect(810,858,300,5,2.5f,face,35);
-    c.roundRect(810,858,300*std::clamp(t/10.0f,0.04f,1.0f),5,2.5f,accent,alpha);
-    labelCenter(c,Face::mono,12,960,1010,m.arabic?"ستظهر الحسابات بعد اكتمال التحميل":"YOUR PROFILES ARE NEXT",dim,0.12f);
-}
+#include "login_screens.inc"
 
-// A soft shaft of light from the top-left corner plus slow-drifting dust motes,
-// matching the mood of a console sign-in screen without borrowing its branding.
 void cinematicBackdrop(Canvas& c,const Model& m) {
     c.rectangle(0,0,1920,1080,shell);
     const float phase=m.motion?static_cast<float>(m.motion->seconds()):0.0f;
@@ -2650,76 +2607,6 @@ void cinematicBackdrop(Canvas& c,const Model& m) {
         c.disc(x,y,radius*1.3f,tone,base*2);
         c.disc(x,y,radius*0.6f,mix(tone,face,0.2f),base*3);
     }
-}
-void profileScreen(Canvas& c,const Model& m) {
-    if(m.motion)m.motion->keepAlive();
-    cinematicBackdrop(c,m);
-    if(m.profileMode==0) {
-        // PS5-style account chooser: welcome line, controller icon over the selected
-        // avatar, one "+ Add User" tile, and a bottom action bar.
-        eyebrow(c,960,96,m.arabic?"مرحبًا بعودتك إلى PBOX-NOW":"WELCOME BACK TO PBOX-NOW",accent,15);
-        labelCenter(c,Face::black,40,960,148,m.arabic?"من يستخدم هذا الذراع؟":"Who\xE2\x80\x99s using this controller?",face);
-        const unsigned page=m.profileSelected/6,first=page*6,last=std::min(m.profileCount,first+6);
-        const unsigned count=last-first;
-        const unsigned tiles=count+(m.profileCount<16?1U:0U);
-        const float start=960.0f-(tiles?tiles-1:0)*142.0f;
-        for(unsigned i=first;i<last;++i) {
-            const float cx=start+(i-first)*284.0f,cy=510;
-            const bool selected=i==m.profileSelected;
-            c.disc(cx,cy,81,selected?rgb(0x19340D):rgb(0x111A12));
-            c.ring(cx,cy,80,selected?5:2,selected?accent:face,selected?255:60);
-            c.disc(cx,cy,61,rgb(0x263426));
-            char initial[2]{m.profileCards[i].name[0],0};
-            if(initial[0]>='a'&&initial[0]<='z')initial[0]=static_cast<char>(initial[0]-32);
-            labelCenter(c,Face::extrabold,42,cx,cy,initial,face);
-            labelCenter(c,Face::semibold,22,cx,cy+118,m.profileCards[i].name,selected?accent:muted);
-            if(m.profileCards[i].hasPin)labelCenter(c,Face::mono,13,cx,cy+148,m.arabic?"محمي برقم سري":"PIN protected",dim);
-            if(selected)keycap(c,cx,cy+190,"OPTIONS");
-        }
-        if(m.profileCount<16) {
-            const float cx=start+count*284.0f,cy=510;
-            const bool selected=m.profileSelected==m.profileCount;
-            c.disc(cx,cy,81,selected?rgb(0x19340D):rgb(0x111A12));c.ring(cx,cy,80,selected?5:2,selected?accent:face,selected?255:60);
-            labelCenter(c,Face::semibold,68,cx,cy,"+",selected?accent:face);
-            labelCenter(c,Face::semibold,22,cx,cy+118,m.arabic?"إضافة مستخدم":"Add User",selected?accent:muted);
-        }
-        labelCenter(c,Face::semibold,17,960,826,m.arabic?"الملفات محفوظة على هذا الجهاز":"Profiles are stored on this console",dim);
-        const Hint left[]={{Glyph::cross,"Select"},{Glyph::circle,"Back"}};
-        const Hint right[]={{Glyph::options,"Profile options"}};
-        hintRow(c,left,2,120,1002);hintRow(c,right,1,1560,1002);
-    } else if(m.profileMode==1||m.profileMode==3) {
-        eyebrow(c,960,104,m.profileMode==1?(m.arabic?"فتح الملف الشخصي":"UNLOCK PROFILE"):(m.arabic?"حماية الملف الشخصي":"PROTECT PROFILE"),accent,15);
-        labelCenter(c,Face::black,42,960,160,m.profileMode==1?(m.arabic?"أدخل الرقم السري":"Enter your PIN"):(m.arabic?"عيّن رقمًا سريًا":"Set a PIN"),face);
-        labelCenter(c,Face::semibold,20,960,222,m.profileMode==1?(m.arabic?"أدخل الأرقام الأربعة للمتابعة":"Enter the 4-digit PIN to continue"):
-            (m.arabic?"اختر رقمًا سريًا من أربعة أرقام":"Choose a new 4-digit PIN"),muted);
-        const float pinX=828;
-        // Hidden entry: only four dots, never the digits themselves.
-        for(unsigned i=0;i<4;++i){c.disc(pinX+i*88,330,24,i<m.profilePinLength?accent:rgb(0x222B22));c.ring(pinX+i*88,330,30,2,i<m.profilePinLength?accent:face,190);}
-        // Direct-button legend. No cursor and no visible keypad.
-        static constexpr const char* keys[]={"UP  1","RIGHT  2","DOWN  3","LEFT  4","L1  5","L2  6","R1  7","R2  8","SQUARE  9","TRIANGLE  0"};
-        for(unsigned i=0;i<10;++i){
-            const unsigned row=i/5,col=i%5;const float x=350+col*250,y=430+row*88;
-            c.roundRect(x,y,220,66,20,sheetFill,190);c.roundRectStroke(x,y,220,66,20,1,face,70);
-            labelCenter(c,Face::extrabold,20,x+110,y+33,keys[i],face);
-        }
-        labelCenter(c,Face::semibold,17,960,650,m.arabic?"لا تظهر الأرقام على الشاشة إطلاقًا":"Digits never appear on screen",muted);
-        labelCenter(c,Face::semibold,18,960,720,m.arabic?"✕ تأكيد بعد أربعة أرقام   ○ حذف رقم / رجوع":"X Confirm after 4 digits    O Delete digit / Back",dim);
-    } else if(m.profileMode==2) {
-        labelCenter(c,Face::extrabold,42,960,160,m.arabic?"خيارات الملف الشخصي":"Profile options",face);
-        static constexpr const char* en[]={"Set / change PIN","Remove PIN","Rename profile","Delete profile"};
-        static constexpr const char* ar[]={"تعيين / تغيير الرقم السري","إزالة الرقم السري","تغيير اسم الملف","حذف الملف الشخصي"};
-        const unsigned count=m.profileCards&&m.profileCards[m.profileSelected].hasPin?4:3;
-        for(unsigned i=0;i<count;++i){const unsigned idx=m.profileCards[m.profileSelected].hasPin?i:i==0?0:i==1?2:3;const float y=390+i*92;const bool sel=i==m.profileOption;
-            c.roundRect(500,y,920,68,20,sel?rgb(0x19340D):sheetFill,220);c.roundRectStroke(500,y,920,68,20,1,sel?accent:face,sel?180:55);
-            label(c,Face::semibold,24,548,y+34,m.arabic?ar[idx]:en[idx],sel?accent:face);
-        }
-    } else {
-        labelCenter(c,Face::extrabold,29,960,470,m.profileMode==4?(m.arabic?"سيتم حذف بيانات هذا المستخدم":"This profile data will be removed"):(m.arabic?"تعذر تنفيذ العملية":"The operation could not be completed"),muted);
-        if(m.profileMode==4)labelCenter(c,Face::semibold,20,960,550,m.arabic?"× تأكيد   ○ إلغاء":"X Confirm    O Cancel",face);
-    }
-    if(m.profileMessage&&*m.profileMessage)labelCenter(c,Face::semibold,18,960,902,tr(m,m.profileMessage),coral);
-    if(m.profileMode==2||m.profileMode>=4)
-        labelCenter(c,Face::mono,14,960,1030,m.arabic?"✕ تنفيذ   ○ رجوع":"X Select   O Back",dim);
 }
 }
 
@@ -2801,7 +2688,7 @@ void render(Canvas& c, const Model& m) noexcept {
     loadFonts();
     c.resetClip();layer(c,1,0,0);
     switch(m.screen) {
-    case Screen::intro: introScreen(c,m);break;
+    case Screen::intro: startScreen(c,m);break;
     case Screen::profiles: profileScreen(c,m);break;
     case Screen::updateNotice: updateNotice(c,m);break;
     case Screen::welcome: welcomeScreen(c,m);break;

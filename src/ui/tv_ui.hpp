@@ -132,6 +132,10 @@ struct Model {
     const char* updateVersion="";
     const char* updateNotes="";
     const char* updateUrl="";
+    // Sign-in flow (login_screens.inc).
+    float introLeave=0;                 // 0 waiting for the press, then up to 1 while leaving
+    bool powerFocus=false;              // the close button under the user picker
+    const char* clock="";               // local time, "HH:MM"
 };
 void render(ps5::demo::Canvas& canvas, const Model& model) noexcept;
 struct Overlay { const StreamKeyboard& keyboard; bool launcher; unsigned speed; bool inputReady; const char* server=""; const char* note=nullptr; };

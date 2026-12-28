@@ -1560,11 +1560,18 @@ void run(DrawScene draw, std::string_view ready_message) noexcept
 #else
     std::int64_t serial=1;
 #endif
+    unsigned lateFlips=0;
     while(!stopRequested.load()) {
         struct kevent event{}; int count=0; unsigned timeout=2000000;
         const int waited=sceKernelWaitEqueue(queue,&event,1,&count,&timeout);
         if(stopRequested.load())break;
-        if(waited<0||count!=1)halt("OpenNOW: flip completion timed out");
+        // A system dialog or the home screen can hold a flip back for a while: keep waiting
+        // (30 s) before treating the display as lost.
+        if(waited<0||count!=1) {
+            if(++lateFlips<15) {sceKernelUsleep(100000);continue;}
+            halt("OpenNOW: flip completion timed out");
+        }
+        lateFlips=0;
         index^=1;
         auto& canvas=index ? second : first;
         // Poll promptly so a 60 FPS stream does not wait another 16 ms for a flip.

@@ -265,8 +265,11 @@ std::atomic_bool startupIntro{false};
 std::atomic_bool profileChooser{true};
 std::atomic_bool startupIntro{true};
 #endif
-std::uint64_t startupIntroStartUs=0;
+std::uint64_t startupIntroLeaveUs=0;       // set by the press that leaves the start screen
 bool startupIntroReleasePending=false;
+constexpr std::uint64_t startupLeaveUs=650000;
+bool profilePowerFocus=false;              // the close button under the user picker
+std::uint64_t profilePinDueUs=0;           // lets the fourth star show before the passcode is checked
 char profilePin[5]{},profileMessage[128]{};
 char activeProfileId[33]{};
 unsigned profileReturnMode=0;
@@ -528,14 +531,14 @@ bool startUpdateChecker(opennow::Http* http) noexcept {
 #ifdef OPENNOW_PS4
     void* attributes=nullptr;
     if(scePthreadAttrInit(&attributes)!=0){updateThreadStarted.store(false);return false;}
-    int result=scePthreadAttrSetstacksize(&attributes,256*1024);
+    int result=scePthreadAttrSetstacksize(&attributes,512*1024);
     if(result==0)result=scePthreadCreate(&updateThreadHandle,&attributes,updateChecker,http,"PBOXUpdate");
     scePthreadAttrDestroy(&attributes);
     if(result!=0){updateThreadHandle=nullptr;updateThreadStarted.store(false);return false;}
 #else
     pthread_attr_t attributes;
     if(pthread_attr_init(&attributes)!=0){updateThreadStarted.store(false);return false;}
-    int result=pthread_attr_setstacksize(&attributes,256*1024);
+    int result=pthread_attr_setstacksize(&attributes,512*1024);
     if(result==0)result=pthread_create(&updateThreadHandle,&attributes,updateChecker,http);
     pthread_attr_destroy(&attributes);
     if(result!=0){updateThreadStarted.store(false);return false;}
@@ -813,7 +816,34 @@ void mergeCatalogPage(opennow::CloudView& merged,const opennow::CloudView& page)
     merged.generation=page.generation;
     merged.mergedCatalog=true;
     ++merged.revision;
-    markFavorites(merged);
+    // Favorite marks are applied to the published copy, under viewMutex (mirrorCatalog, publishCatalog).
+}
+// The fields that change without a new page of games (queue position, message, state).
+void copyCatalogStatus(opennow::CloudView& dst,const opennow::CloudView& src) noexcept {
+    dst.state=src.state;dst.selected=src.selected;dst.page=src.page;
+    dst.queuePosition=src.queuePosition;dst.setupStep=src.setupStep;
+    dst.hasNext=src.hasNext;dst.mergedCatalog=src.mergedCatalog;dst.launchError=src.launchError;dst.sessionConflict=src.sessionConflict;
+    dst.current=src.current;
+    std::memcpy(dst.message,src.message,sizeof(dst.message));
+}
+// What a published catalog was last copied from, to tell whether its 2 MB of games need copying again.
+struct CatalogMirror {
+    const opennow::CloudView* source=nullptr;
+    unsigned from[3]{},to[3]{};
+};
+// Caller holds viewMutex. True when the games were copied.
+bool mirrorCatalog(opennow::CloudView& dst,const opennow::CloudView& src,CatalogMirror& mirror,bool force) {
+    const unsigned from[3]{src.generation,src.revision,src.count},to[3]{dst.generation,dst.revision,dst.count};
+    if(!force&&mirror.source==&src&&!std::memcmp(mirror.from,from,sizeof(from))&&!std::memcmp(mirror.to,to,sizeof(to))) {
+        copyCatalogStatus(dst,src);
+        return false;
+    }
+    dst=src;
+    markFavorites(dst);
+    mirror.source=&src;
+    std::memcpy(mirror.from,from,sizeof(from));
+    mirror.to[0]=dst.generation;mirror.to[1]=dst.revision;mirror.to[2]=dst.count;
+    return true;
 }
 void publishCatalog(CatalogSource source) {
     pthread_mutex_lock(&viewMutex);
@@ -941,7 +971,8 @@ void* worker(void*) {
     // Recent tab: a launch counts once it produced a cloud session (a refused launch has none).
     const auto noteLaunch=[&]{if(*cloud.session().id&&!cloud.view().launchError)rememberRecent(cloud.view().current);};
     pthread_mutex_lock(&viewMutex);publishedDefaults=store.defaults;publishedSettings=store.info;pthread_mutex_unlock(&viewMutex);
-    unsigned publishTick=0;
+    static CatalogMirror cloudMirror,libraryMirror;
+    std::string namedProfile;   // profile and account name already checked for a placeholder name
     for (;;) {
         Request request;
         const int action=takeCommand(request);
@@ -1062,7 +1093,9 @@ void* worker(void*) {
         if(login.view().state==State::authenticated) {
             // Replace generated placeholders with NVIDIA's verified account name;
             // any name explicitly chosen by the user is preserved.
-            if(profileStore&&*activeProfileId&&*login.view().displayName&&profiles::Store::validName(login.view().displayName)) {
+            const std::string nameCheck=std::string(activeProfileId)+'|'+login.view().displayName;
+            if(profileStore&&*activeProfileId&&nameCheck!=namedProfile&&*login.view().displayName&&profiles::Store::validName(login.view().displayName)) {
+                namedProfile=nameCheck;
                 std::vector<profiles::Entry> entries;
                 if(profileStore->list(entries))for(const auto& entry:entries)if(entry.id==activeProfileId) {
                     const bool generated=entry.name=="New User"||(entry.name.size()>7&&entry.name.compare(0,7,"Player ")==0&&
@@ -1098,13 +1131,13 @@ void* worker(void*) {
                 pthread_mutex_lock(&viewMutex);publishedLibrary.state=CloudState::loading;publishedCloud.state=CloudState::loading;pthread_mutex_unlock(&viewMutex);
                 cloud.loadPage(CatalogSource::library,0,login.cloudToken(),id);
                 if(cloud.library().state==CloudState::catalog) {
-                    fullLibrary=cloud.library();fullLibraryReady=true;markFavorites(fullLibrary);publishCatalog(CatalogSource::library);
+                    fullLibrary=cloud.library();fullLibraryReady=true;publishCatalog(CatalogSource::library);
                 } else {
                     pthread_mutex_lock(&viewMutex);publishedLibrary=cloud.library();pthread_mutex_unlock(&viewMutex);
                 }
                 cloud.load(login.cloudToken(),id,"");
                 if(cloud.view().state==CloudState::catalog) {
-                    fullBrowse=cloud.view();fullBrowseReady=true;markFavorites(fullBrowse);publishCatalog(CatalogSource::browse);
+                    fullBrowse=cloud.view();fullBrowseReady=true;publishCatalog(CatalogSource::browse);
                 }
                 // Fetch the complete catalogs in the background, alternating sources so neither tab starves.
                 scheduleCatalogFetch(CatalogSource::browse);
@@ -1241,7 +1274,7 @@ void* worker(void*) {
                 catalogFetch.active=false;fullBrowseReady=false;
                 cloud.load(login.cloudToken(),id,search,false);
                 if(!*search&&cloud.view().state==CloudState::catalog) {
-                    fullBrowse=cloud.view();fullBrowseReady=true;markFavorites(fullBrowse);publishCatalog(CatalogSource::browse);
+                    fullBrowse=cloud.view();fullBrowseReady=true;publishCatalog(CatalogSource::browse);
                     scheduleCatalogFetch(CatalogSource::library);
                 }
             }
@@ -1298,16 +1331,13 @@ void* worker(void*) {
         }
 #endif
         pthread_mutex_lock(&viewMutex);
-        if(!publishedStream||++publishTick%50==0){
+        // Copying and re-marking both catalogs (2 MB each) on every pass stalled this thread and held
+        // viewMutex several times a second. Now only a new page of games or a command does it.
+        {
             const bool browseCatalog=fullBrowseReady&&cloud.view().state==CloudState::catalog&&!*cloud.session().id;
-            publishedCloud=browseCatalog?fullBrowse:cloud.view();
-            publishedLibrary=fullLibraryReady?fullLibrary:cloud.library();
-            markFavorites(publishedCloud);markFavorites(publishedLibrary);
-            rebuildFavoritesLocked();
-        }
-        else {
-            publishedCloud.state=cloud.view().state;publishedCloud.queuePosition=cloud.view().queuePosition;
-            publishedCloud.setupStep=cloud.view().setupStep;std::memcpy(publishedCloud.message,cloud.view().message,sizeof(publishedCloud.message));
+            const bool cloudCopied=mirrorCatalog(publishedCloud,browseCatalog?fullBrowse:cloud.view(),cloudMirror,action!=0);
+            const bool libraryCopied=mirrorCatalog(publishedLibrary,fullLibraryReady?fullLibrary:cloud.library(),libraryMirror,action!=0);
+            if(cloudCopied||libraryCopied)rebuildFavoritesLocked();
         }
         publishedDefaults=store.defaults;publishedSettings=store.info;
         publishedNetwork=cloud.network();publishedNetwork.saveError=regionSaveError;
@@ -1481,11 +1511,7 @@ void syncCatalog(opennow::CloudView& dst,const opennow::CloudView& src) {
         dst=src;
         return;
     }
-    dst.state=src.state;dst.selected=src.selected;dst.page=src.page;
-    dst.queuePosition=src.queuePosition;dst.setupStep=src.setupStep;
-    dst.hasNext=src.hasNext;dst.mergedCatalog=src.mergedCatalog;dst.launchError=src.launchError;dst.sessionConflict=src.sessionConflict;
-    dst.current=src.current;
-    std::memcpy(dst.message,src.message,sizeof(dst.message));
+    copyCatalogStatus(dst,src);
 }
 struct CloudUiStamp {
     opennow::CloudState state=opennow::CloudState::idle;
@@ -1507,6 +1533,29 @@ struct CloudUiStamp {
         std::memcpy(message,view.message,sizeof(message));
     }
 };
+// "HH:MM" in the console's time zone.
+const char* clockLabel() noexcept {
+    static char text[8]{};
+    std::time_t seconds=std::time(nullptr);
+    std::tm parts{};
+#ifdef OPENNOW_PS4
+    // The homebrew C runtime has no time zone of its own: ask the system (4 zone minutes, 5 summer time).
+    static int offsetMinutes=0;
+    static bool asked=false;
+    if(!asked) {
+        int zone=0,summer=0;
+        if(sceSystemServiceParamGetInt(4,&zone)==0)offsetMinutes=zone;
+        if(sceSystemServiceParamGetInt(5,&summer)==0&&summer)offsetMinutes+=60;
+        asked=true;
+    }
+    seconds+=static_cast<std::time_t>(offsetMinutes)*60;
+    const bool ok=gmtime_r(&seconds,&parts)!=nullptr;
+#else
+    const bool ok=localtime_r(&seconds,&parts)!=nullptr;
+#endif
+    if(ok)std::snprintf(text,sizeof(text),"%02d:%02d",parts.tm_hour%24,parts.tm_min%60);
+    return text;
+}
 bool draw(ps5::demo::Canvas& c) noexcept {
     if (pad<0) {
         int user=-1;
@@ -1812,14 +1861,15 @@ bool draw(ps5::demo::Canvas& c) noexcept {
     pthread_mutex_lock(&viewMutex);publishedPad=gamePad;pthread_mutex_unlock(&viewMutex);
     if(streaming)wakeWorker();   // send this pad sample now, not on the worker's next tick
     const auto screenNow=[&]{return opennow::ui::screenFor({v,cv,lv,section,streaming,sessionOwned,streamFailed,searchInput.open,detailOpen,&rv});};
+    // Start screen: waits for a press, then plays a short exit before the user picker.
     bool introShowing=startupIntro.load();
     if(introShowing) {
-        if(!startupIntroStartUs)startupIntroStartUs=now;
-        // Match the reference startup animation: let it play through before profiles.
-        if(now>=startupIntroStartUs&&now-startupIntroStartUs>=10000000ULL) {
-            startupIntro.store(false);startupIntroStartUs=0;startupIntroReleasePending=true;introShowing=false;
+        if(!startupIntroLeaveUs) {
+            if(pressed&(PS5_PAD_BUTTON_CROSS|PS5_PAD_BUTTON_CIRCLE|PS5_PAD_BUTTON_OPTIONS|PS5_PAD_BUTTON_TOUCH_PAD))startupIntroLeaveUs=now?now:1;
+        } else if(now-startupIntroLeaveUs>=startupLeaveUs) {
+            startupIntro.store(false);startupIntroLeaveUs=0;startupIntroReleasePending=true;introShowing=false;
         }
-    } else startupIntroStartUs=0;
+    } else startupIntroLeaveUs=0;
     Screen screen=screenNow();
     if(introShowing)screen=Screen::intro;
     else if(profileChooser.load())screen=Screen::profiles;
@@ -1829,7 +1879,7 @@ bool draw(ps5::demo::Canvas& c) noexcept {
     if(!introShowing&&!profileChooser.load()&&!welcomePending&&!streaming&&v.state==State::authenticated&&updateReady&&
        updateNotificationsWanted.load()&&!updateNoticeDismissed)screen=Screen::updateNotice;
     if(introShowing) {
-        // A held controller button used to launch the app must not skip the opener.
+        // The press belongs to the start screen only.
         pressed=0;
     } else if(startupIntroReleasePending) {
         // Require a release after the opener so a held launch button cannot activate a profile.
@@ -1861,8 +1911,22 @@ bool draw(ps5::demo::Canvas& c) noexcept {
             else if(profileMode==2){profileMode=0;profileOption=0;}
             else if(section==Section::accounts){profileChooser.store(false);section=Section::recent;homeRow=0;}
         };
+        if(profileMode!=0)profilePowerFocus=false;
+        if(profileMode!=1&&profileMode!=3)profilePinDueUs=0;
+        if(profilePowerFocus) {
+            if(pressed&(PS5_PAD_BUTTON_UP|PS5_PAD_BUTTON_CIRCLE))profilePowerFocus=false;
+            else if(pressed&PS5_PAD_BUTTON_CROSS) {
+#ifdef OPENNOW_PS4
+                if(!workerStarted)ps5::demo::requestStop();else submit(10,{});
+#else
+                submit(10,{});
+#endif
+            }
+            pressed=0;
+        }
         if(pressed&PS5_PAD_BUTTON_CIRCLE)back();
         if(profileMode==0) {
+            if(pressed&PS5_PAD_BUTTON_DOWN){profilePowerFocus=true;pressed=0;}
             const int max=static_cast<int>(std::min(profileCount,16U));
             if(pressed&(PS5_PAD_BUTTON_LEFT|PS5_PAD_BUTTON_L1))profileSelected=profileSelected?profileSelected-1:static_cast<unsigned>(max);
             if(pressed&(PS5_PAD_BUTTON_RIGHT|PS5_PAD_BUTTON_R1))profileSelected=profileSelected<static_cast<unsigned>(max)?profileSelected+1:0;
@@ -1881,7 +1945,7 @@ bool draw(ps5::demo::Canvas& c) noexcept {
             }
         } else if(profileMode==1||profileMode==3) {
             const auto finishPin=[&] {
-                if(std::strlen(profilePin)!=4)return;
+                if(std::strlen(profilePin)!=4||profileSelected>=profileCount)return;
                 if(profileMode==1) {
                     if(profileStore&&profileStore->verifyPin(profileCards[profileSelected].id,profilePin)) {
                         profilePin[0]=0;
@@ -1893,20 +1957,19 @@ bool draw(ps5::demo::Canvas& c) noexcept {
                     profilePin[0]=0;
                 }
             };
-            // PS5-style direct entry: every face/shoulder button is one digit, the D-pad
-            // is 1-4, Circle deletes one hidden digit, and the fourth digit submits.
-            const auto digit=[&](char value){const auto n=std::strlen(profilePin);if(n<4){profilePin[n]=value;profilePin[n+1]=0;finishPin();}};
-            if(pressed&PS5_PAD_BUTTON_UP)digit('1');
-            if(pressed&PS5_PAD_BUTTON_RIGHT)digit('2');
-            if(pressed&PS5_PAD_BUTTON_DOWN)digit('3');
-            if(pressed&PS5_PAD_BUTTON_LEFT)digit('4');
-            if(pressed&PS5_PAD_BUTTON_L1)digit('5');
-            if(pressed&PS5_PAD_BUTTON_L2)digit('6');
-            if(pressed&PS5_PAD_BUTTON_R1)digit('7');
-            if(pressed&PS5_PAD_BUTTON_R2)digit('8');
-            if(pressed&PS5_PAD_BUTTON_SQUARE)digit('9');
-            if(pressed&PS5_PAD_BUTTON_TRIANGLE)digit('0');
-            if((pressed&PS5_PAD_BUTTON_CROSS)&&std::strlen(profilePin)==4)finishPin();
+            // One button per digit, laid out as the on-screen keypad shows it; Circle deletes,
+            // and the fourth digit submits after a short beat so its star is seen.
+            constexpr std::pair<unsigned,char> keypad[]={
+                {PS5_PAD_BUTTON_LEFT,'1'},{PS5_PAD_BUTTON_UP,'2'},{PS5_PAD_BUTTON_RIGHT,'3'},{PS5_PAD_BUTTON_DOWN,'4'},
+                {PS5_PAD_BUTTON_R1,'5'},{PS5_PAD_BUTTON_R2,'6'},{PS5_PAD_BUTTON_L1,'7'},{PS5_PAD_BUTTON_L2,'8'},
+                {PS5_PAD_BUTTON_TRIANGLE,'9'},{PS5_PAD_BUTTON_SQUARE,'0'}};
+            for(const auto& [button,digit]:keypad) {
+                const auto n=std::strlen(profilePin);
+                if((pressed&button)&&n<4){profilePin[n]=digit;profilePin[n+1]=0;profileMessage[0]=0;}
+            }
+            if(std::strlen(profilePin)!=4)profilePinDueUs=0;
+            else if(!profilePinDueUs)profilePinDueUs=now+180000;
+            else if(now>=profilePinDueUs){profilePinDueUs=0;finishPin();}
         } else if(profileMode==2) {
             const bool hasPin=profileCards[profileSelected].hasPin;
             const unsigned count=hasPin?4:3;
@@ -2046,8 +2109,10 @@ bool draw(ps5::demo::Canvas& c) noexcept {
                 const unsigned rows=opennow::ui::settingsRows(settingsPane);
                 if(!settingsContent) {
                     const int pane=static_cast<int>(settingsPane);
-                    if(pressed&PS5_PAD_BUTTON_UP)settingsPane=static_cast<SettingsPane>(std::max(pane-1,0));
-                    if(pressed&PS5_PAD_BUTTON_DOWN)settingsPane=static_cast<SettingsPane>(std::min(pane+1,static_cast<int>(opennow::ui::settingsPanes)-1));
+                    // The hidden About slot is stepped over.
+                    constexpr int about=static_cast<int>(SettingsPane::about);
+                    if(pressed&PS5_PAD_BUTTON_UP)settingsPane=static_cast<SettingsPane>(std::max(pane-1==about?pane-2:pane-1,0));
+                    if(pressed&PS5_PAD_BUTTON_DOWN)settingsPane=static_cast<SettingsPane>(std::min(pane+1==about?pane+2:pane+1,static_cast<int>(opennow::ui::settingsPanes)-1));
                     if((pressed&(PS5_PAD_BUTTON_RIGHT|PS5_PAD_BUTTON_CROSS))&&rows){settingsContent=true;settingsRow=0;}
                 } else {
                     if((pressed&PS5_PAD_BUTTON_UP)&&settingsRow>0)--settingsRow;
@@ -2329,6 +2394,9 @@ bool draw(ps5::demo::Canvas& c) noexcept {
         ,languageArabic
         ,profileCards,profileCount,profileSelected,profileMode,static_cast<unsigned>(std::strlen(profilePin)),profileOption,profileKey,profileMessage
         };
+    if(startupIntroLeaveUs)model.introLeave=std::min(1.0f,static_cast<float>(now-startupIntroLeaveUs)/static_cast<float>(startupLeaveUs));
+    model.powerFocus=profilePowerFocus;
+    if(screen==Screen::profiles)model.clock=clockLabel();
     model.favorites=&fv;
     model.homeRow=homeRow;
     for(unsigned i=0;i<4;++i)model.homeCol[i]=homeColumns[i];
@@ -2492,9 +2560,9 @@ int main(int argc,char** argv) {
         if(name=="settings-stream-fixed"){draft=opennow::settingsFor(StreamProfile::experimental);proposal=opennow::ui::withHardware(draft,true,streamCaps());proposal.network=opennow::NetworkPolicy::fixed;confirmFixed=true;settingsRow=static_cast<unsigned>(StreamRow::decoding);}
         if(name.rfind("settings-cache",0)==0){settingsPane=SettingsPane::cache;settingsContent=true;settingsRow=1;}
         if(name=="settings-cache-clear")confirmClear=true;
-    } else if(name=="profiles"||name=="pin") {
+    } else if(name=="profiles"||name=="pin"||name=="login") {
         profileChooser.store(true);
-        startupIntro.store(false);
+        startupIntro.store(name=="login");
         profileCount=3;profileSelected=1;
         std::snprintf(profileCards[0].id,sizeof(profileCards[0].id),"one");std::snprintf(profileCards[0].name,sizeof(profileCards[0].name),"Dh");
         std::snprintf(profileCards[1].id,sizeof(profileCards[1].id),"two");std::snprintf(profileCards[1].name,sizeof(profileCards[1].name),"Player 2");profileCards[1].hasPin=true;

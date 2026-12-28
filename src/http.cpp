@@ -19,6 +19,7 @@ Http::Http() noexcept {
         buffer_ = static_cast<char*>(std::calloc(limit+1,1));
 }
 Http::~Http() {
+    if (easy_) curl_easy_cleanup(easy_);
     if (buffer_) { secureErase(buffer_,limit+1); std::free(buffer_); }
     curl_global_cleanup();
 }
@@ -60,7 +61,11 @@ Response Http::request(void* ptr,const char* method,const char* url,const char* 
     if((bearer&&std::strlen(bearer)>16384)||(device&&std::strlen(device)>240))
         return {0,nullptr,0,"Oversized HTTP header value"};
     self.error_[0]=0;
-    auto* easy = curl_easy_init();
+    // One handle per Http object: reset drops the options and keeps open connections and TLS
+    // sessions, so catalog pages and session polls no longer pay a new handshake each time.
+    if (self.easy_) curl_easy_reset(self.easy_);
+    else self.easy_ = curl_easy_init();
+    auto* easy = self.easy_;
     if (!easy) return {0,nullptr,0,"Could not create HTTPS request"};
     curl_slist* headers = nullptr;
     bool headersOk = true;
@@ -141,6 +146,8 @@ Response Http::request(void* ptr,const char* method,const char* url,const char* 
     console_curl_setup(easy);
     curl_easy_setopt(easy,CURLOPT_CAINFO,OPENNOW_CACERT_PATH);
 #endif
+    // Creating, changing or ending a cloud session is never sent over a connection that may have gone stale.
+    if (cloudmatch && std::strcmp(method,"GET")) curl_easy_setopt(easy,CURLOPT_FRESH_CONNECT,1L);
     if (!std::strcmp(method,"POST")||!std::strcmp(method,"PUT")||!std::strcmp(method,"PATCH")) {
         if(!std::strcmp(method,"POST"))curl_easy_setopt(easy,CURLOPT_POST,1L);
         else curl_easy_setopt(easy,CURLOPT_CUSTOMREQUEST,method);
@@ -158,7 +165,6 @@ Response Http::request(void* ptr,const char* method,const char* url,const char* 
         opennow_network_note(note);
     }
 #endif
-    curl_easy_cleanup(easy);
     // curl duplicates header strings; clear the bearer before freeing its list.
     for (auto* h=headers; h; h=h->next) if (h->data) secureErase(h->data,std::strlen(h->data));
     curl_slist_free_all(headers); secureErase(authorization,sizeof(authorization));

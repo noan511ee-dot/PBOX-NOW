@@ -32,7 +32,11 @@ bool httpsFetch(void*,const char* url,unsigned char* buffer,std::size_t capacity
     size=0;
     static constexpr char prefix[]="https://img.nvidiagrid.net/apps/";
     if(!url||!buffer||std::strncmp(url,prefix,sizeof(prefix)-1)||stop.load())return false;
-    CURL* easy=curl_easy_init();
+    // Only the artwork thread fetches: keep its handle, so every cover after the first reuses
+    // the connection to the image server instead of starting a new TLS handshake.
+    static CURL* easy=nullptr;
+    if(easy)curl_easy_reset(easy);
+    else easy=curl_easy_init();
     if(!easy)return false;
     Transfer transfer{buffer,capacity,0,&stop};
     curl_easy_setopt(easy,CURLOPT_URL,url);
@@ -58,7 +62,6 @@ bool httpsFetch(void*,const char* url,unsigned char* buffer,std::size_t capacity
     const CURLcode result=curl_easy_perform(easy);
     long status=0;
     curl_easy_getinfo(easy,CURLINFO_RESPONSE_CODE,&status);
-    curl_easy_cleanup(easy);
     if(result!=CURLE_OK||status!=200)return false;
     size=transfer.size;
     return size>0;

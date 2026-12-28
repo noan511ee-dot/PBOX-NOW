@@ -17,3 +17,30 @@ Streaming profiles for weak and balanced connections are appended without renumb
 The asset conversion source and the supplied original artwork are included so icon0.png, pic0.dds, pic1.dds, logo.rgba and the embedded logo can be regenerated. Both DDS backgrounds conform to the inherited BC7_UNORM DX10 validation profile. Build staging now includes the new artwork and preserves complete license folders.
 
 Build scripts perform no publishing/deployment. PS4 cross-compilation and console validation are separate from host tests; a missing SDK produces an explicit error rather than a misleading PKG. See the accompanying build-status note for the actual outcome of this task.
+
+## 2026-12-28: شاشة الدخول وإصلاحات الأداء والثبات
+
+### شاشة الدخول
+- شاشة بداية تنتظر ضغطة الزر بدل مقدمة إجبارية مدتها 10 ثوانٍ.
+- شاشة "مرحبا بعودتك" لاختيار المستخدم، مع الساعة وزر إغلاق التطبيق.
+- شاشة رمز دخول من 4 أرقام بلوحة أزرار. **تغيّر توزيع الأزرار:** ← 1، ↑ 2، → 3، ↓ 4، R1 5، R2 6، L1 7، L2 8، △ 9، □ 0. الرموز المحفوظة نفسها لم تتغير.
+- الملف: `src/ui/login_screens.inc`.
+
+### الأداء
+- خيط الشبكة كان ينسخ كتالوج الألعاب في كل دورة (أثناء القوائم واللعب). صار ينسخه عند تغيّره أو عند أمر من المستخدم.
+- كان يقرأ ملف الحسابات من القرص في كل دورة بعد تسجيل الدخول. صار مرة واحدة.
+- إعادة استخدام اتصال HTTPS لطلبات NVIDIA ولصور الأغلفة.
+
+### الثبات
+- تعارض بين خيطين على قائمة المفضلة قد يغلق التطبيق.
+- تأخر صورة العرض (مسار الرسم بالمعالج) كان يوقف التطبيق بعد ثانيتين. صار ينتظر حوالي 30 ثانية.
+- زيادة مكدس خيط فحص التحديثات إلى 512KB احتياطاً.
+
+### الواجهة
+- النص العربي المختلط بكلمات إنجليزية كان يظهر مربعات.
+- سطر فارغ في قائمة الإعدادات (صفحة About المخفية) صار يُتخطى.
+
+### حدود التحقق
+اختبارات الكمبيوتر ناجحة، ومنها `tests/login_ui_test.cpp`. **لم يُبنَ PKG ولم يُختبر شيء على جهاز PS4.**
+
+Summary for distribution: modified 2026-12-28 (sign-in screens, catalog publishing, connection reuse, stability and text fixes).
